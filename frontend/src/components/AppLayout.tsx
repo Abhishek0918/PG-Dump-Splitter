@@ -23,6 +23,7 @@ export function AppLayout() {
           <NavLink to="/" end className={({ isActive }) => isActive ? "active" : ""}>Home</NavLink>
           <NavLink to="/splitter" className={({ isActive }) => isActive ? "active" : ""}>Database Schema Splitter</NavLink>
           <NavLink to="/migration" className={({ isActive }) => isActive ? "active" : ""}>Database Migration</NavLink>
+          <NavLink to="/compare" className={({ isActive }) => isActive ? "active" : ""}>Schema Diff</NavLink>
           <NavLink to="/profile" className={({ isActive }) => isActive ? "active" : ""}>Profile</NavLink>
         </nav>
         <div className="product-actions">

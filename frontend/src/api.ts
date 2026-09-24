@@ -1,9 +1,10 @@
-﻿import type {
+import type {
   DumpObject,
   JobEvent,
   JobResponse,
   RestorePlan,
   RestoreScriptPayload,
+  SchemaDiffResponse,
   SchemaIntelligencePayload,
   SearchPayload,
   SourcePayload,
@@ -94,5 +95,12 @@ export const api = {
     const params = new URLSearchParams({ mode, format: "json" });
     if (schema) params.set("schema", schema);
     return requestJson<RestoreScriptPayload>(`/api/jobs/${encodeURIComponent(jobId)}/restore-script?${params.toString()}`);
-  }
+  },
+  diff: (baseJobId: string, targetJobId: string) =>
+    requestJson<SchemaDiffResponse>("/api/diff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ base_job_id: baseJobId, target_job_id: targetJobId })
+    })
 };
+

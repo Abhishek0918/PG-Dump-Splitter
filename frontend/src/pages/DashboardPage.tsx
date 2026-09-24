@@ -52,6 +52,11 @@ export default function DashboardPage() {
           <strong>Database Migration</strong>
           <p>Design a PostgreSQL RDS-to-RDS migration runbook with commands, validations, and cutover steps.</p>
         </button>
+        <button className="module-card diff" onClick={() => navigate("/compare")}>
+          <span className="module-icon">DIFF</span>
+          <strong>Schema Diff</strong>
+          <p>Compare two completed dump jobs side-by-side. Spot added, removed, and modified tables and columns.</p>
+        </button>
       </section>
 
       <section className="hub-panel">

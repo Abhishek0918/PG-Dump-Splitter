@@ -6,6 +6,7 @@ import DashboardPage from "./pages/DashboardPage";
 import SplitterPage from "./pages/SplitterPage";
 import MigrationPage from "./pages/MigrationPage";
 import ProfilePage from "./pages/ProfilePage";
+import ComparePage from "./pages/ComparePage";
 
 function AuthenticatedRoutes() {
   const { user, loading } = useAppAuth();
@@ -25,6 +26,7 @@ function AuthenticatedRoutes() {
         <Route path="/splitter" element={<SplitterPage />} />
         <Route path="/migration" element={<MigrationPage />} />
         <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/compare" element={<ComparePage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

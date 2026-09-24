@@ -911,3 +911,231 @@ button,
   color: var(--ink);
   font-weight: 800;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SPRINT 6 — Schema Diff / Compare Page
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Page layout ── */
+.compare-page {
+  padding: 1.5rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+.compare-header { }
+.compare-header .eyebrow {
+  font-size: .7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--accent);
+}
+.compare-header h2 { margin: .15rem 0 .35rem; font-size: 1.5rem; }
+.compare-header p  { margin: 0; color: var(--ink-muted); font-size: .9rem; }
+
+/* ── Pickers row ── */
+.compare-pickers {
+  display: flex;
+  align-items: flex-end;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1rem 1.25rem;
+}
+.picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+  flex: 1;
+  min-width: 180px;
+}
+.picker-group label { font-size: .75rem; font-weight: 600; color: var(--ink-muted); }
+.picker-group select {
+  padding: .45rem .65rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: .875rem;
+}
+.swap-btn {
+  font-size: 1.1rem;
+  padding: .45rem .8rem;
+  align-self: flex-end;
+  margin-bottom: 1px;
+}
+.compare-empty { padding: 2rem; text-align: center; }
+
+/* ── Status messages ── */
+.diff-error {
+  background: hsl(0 70% 94%);
+  color: hsl(0 60% 38%);
+  border: 1px solid hsl(0 60% 80%);
+  border-radius: 8px;
+  padding: .75rem 1rem;
+  font-size: .875rem;
+}
+.dark .diff-error {
+  background: hsl(0 40% 22%);
+  color: hsl(0 80% 75%);
+  border-color: hsl(0 40% 35%);
+}
+.diff-loading {
+  text-align: center;
+  padding: 2rem;
+  color: var(--ink-muted);
+  font-size: .9rem;
+}
+.diff-zero-changes {
+  text-align: center;
+  padding: 2.5rem;
+  color: var(--ink-muted);
+  background: var(--surface);
+  border-radius: 10px;
+  font-size: .95rem;
+  border: 1px solid var(--border);
+}
+
+/* ── Summary grid ── */
+.diff-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: .75rem;
+}
+.diff-summary-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: .85rem .5rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: center;
+}
+.diff-summary-card strong { font-size: 1.6rem; line-height: 1; font-weight: 800; }
+.diff-summary-card span  { font-size: .7rem; color: var(--ink-muted); margin-top: .25rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.diff-summary-card.added    strong { color: hsl(142 60% 35%); }
+.diff-summary-card.removed  strong { color: hsl(0   65% 45%); }
+.diff-summary-card.modified strong { color: hsl(40  75% 38%); }
+.dark .diff-summary-card.added    strong { color: hsl(142 55% 60%); }
+.dark .diff-summary-card.removed  strong { color: hsl(0   65% 65%); }
+.dark .diff-summary-card.modified strong { color: hsl(40  85% 65%); }
+
+/* ── Tabs ── */
+.diff-results { display: flex; flex-direction: column; gap: .75rem; }
+.diff-tabs {
+  display: flex;
+  gap: .25rem;
+  border-bottom: 2px solid var(--border);
+  padding-bottom: 0;
+}
+.diff-tabs button {
+  padding: .5rem .9rem;
+  font-size: .82rem;
+  font-weight: 600;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+  cursor: pointer;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  border-radius: 4px 4px 0 0;
+  transition: color .15s, border-color .15s;
+}
+.diff-tabs button:hover  { color: var(--ink); }
+.diff-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab-count {
+  background: var(--surface-alt, var(--border));
+  border-radius: 10px;
+  padding: .1rem .42rem;
+  font-size: .72rem;
+  font-weight: 700;
+}
+.diff-tabs button.active .tab-count { background: var(--accent); color: #fff; }
+.diff-tab-content { display: flex; flex-direction: column; gap: .5rem; }
+
+/* ── Table diff cards ── */
+.diff-table-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.diff-table-card.diff-added  { border-left: 3px solid hsl(142 60% 42%); }
+.diff-table-card.diff-removed{ border-left: 3px solid hsl(0   65% 50%); }
+.diff-table-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .65rem 1rem;
+  cursor: pointer;
+  background: none;
+  border: none;
+  width: 100%;
+  text-align: left;
+  font-weight: 600;
+  font-size: .875rem;
+  color: var(--ink);
+  gap: .5rem;
+}
+.diff-table-header:hover { background: var(--surface-hover, color-mix(in srgb, var(--surface) 85%, var(--ink) 15%)); }
+.diff-table-label { display: flex; align-items: center; gap: .45rem; }
+.diff-table-meta  { font-size: .75rem; color: var(--ink-muted); white-space: nowrap; }
+.diff-table-body  { border-top: 1px solid var(--border); padding: .25rem 0; }
+
+/* ── Column diff rows ── */
+.diff-column-row {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .35rem 1rem;
+  font-size: .82rem;
+  font-family: var(--font-mono, monospace);
+  border-left: 3px solid transparent;
+}
+.diff-column-row.diff-added   { border-left-color: hsl(142 60% 42%); background: hsl(142 60% 97%); }
+.diff-column-row.diff-removed { border-left-color: hsl(0   65% 50%); background: hsl(0   65% 97%); }
+.diff-column-row.diff-modified{ border-left-color: hsl(40  80% 48%); background: hsl(40  80% 97%); }
+.dark .diff-column-row.diff-added   { background: hsl(142 30% 14%); }
+.dark .diff-column-row.diff-removed { background: hsl(0   30% 14%); }
+.dark .diff-column-row.diff-modified{ background: hsl(40  30% 12%); }
+.diff-col-name   { font-weight: 600; color: var(--ink); }
+.diff-col-change { display: flex; align-items: center; gap: .3rem; }
+
+/* ── Inline diff colors (text) ── */
+.diff-added   { color: hsl(142 60% 35%); }
+.diff-removed { color: hsl(0   65% 45%); }
+.diff-modified{ color: hsl(40  80% 38%); }
+.dark .diff-added   { color: hsl(142 55% 60%); }
+.dark .diff-removed { color: hsl(0   65% 65%); }
+.dark .diff-modified{ color: hsl(40  85% 65%); }
+
+/* ── Badges ── */
+.diff-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .1rem .38rem;
+  border-radius: 4px;
+  font-size: .68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  white-space: nowrap;
+  background: var(--border);
+  color: var(--ink-muted);
+}
+.diff-badge.added    { background: hsl(142 55% 88%); color: hsl(142 60% 28%); }
+.diff-badge.removed  { background: hsl(0   60% 90%); color: hsl(0   60% 35%); }
+.diff-badge.modified { background: hsl(40  75% 88%); color: hsl(40  70% 30%); }
+.dark .diff-badge.added    { background: hsl(142 35% 22%); color: hsl(142 55% 68%); }
+.dark .diff-badge.removed  { background: hsl(0   35% 22%); color: hsl(0   60% 68%); }
+.dark .diff-badge.modified { background: hsl(40  35% 20%); color: hsl(40  75% 68%); }
+
+/* ── Dashboard module-card: diff variant ── */
+.module-card.diff { border-top: 3px solid hsl(220 80% 58%); }
+.module-card.diff .module-icon { background: hsl(220 80% 58%); color: #fff; }

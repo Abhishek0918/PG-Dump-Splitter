@@ -178,3 +178,71 @@ export interface SchemaIntelligencePayload {
   }>;
   counts_by_type?: Record<string, number>;
 }
+
+// ── Schema Diff ──────────────────────────────────────────────────────────────
+
+export interface DiffColumnChange {
+  name: string;
+  data_type_from?: string | null;
+  data_type_to?: string | null;
+  type_changed: boolean;
+  nullability_changed: boolean;
+  nullable_from?: boolean | null;
+  nullable_to?: boolean | null;
+}
+
+export interface DiffTableChange {
+  id: string;
+  schema?: string | null;
+  name: string;
+  has_changes: boolean;
+  columns: {
+    added: string[];
+    removed: string[];
+    modified: DiffColumnChange[];
+  };
+  primary_key_change?: {
+    from: string[];
+    to: string[];
+  } | null;
+  foreign_keys: {
+    added: Array<Record<string, unknown>>;
+    removed: Array<Record<string, unknown>>;
+  };
+}
+
+export interface DiffSummary {
+  total_changes: number;
+  tables_added: number;
+  tables_removed: number;
+  tables_modified: number;
+  columns_added: number;
+  columns_removed: number;
+  columns_modified: number;
+  schemas_added: number;
+  schemas_removed: number;
+  other_objects_added: number;
+  other_objects_removed: number;
+}
+
+export interface SchemaDiffResponse {
+  base_job_id: string;
+  target_job_id: string;
+  base_job_name: string;
+  target_job_name: string;
+  summary: DiffSummary;
+  schemas: {
+    added: string[];
+    removed: string[];
+    common: string[];
+  };
+  tables: {
+    added: Array<{ id: string; schema?: string | null; name: string }>;
+    removed: Array<{ id: string; schema?: string | null; name: string }>;
+    modified: DiffTableChange[];
+  };
+  other_objects: {
+    added: Array<{ type: string; name: string; schema?: string | null }>;
+    removed: Array<{ type: string; name: string; schema?: string | null }>;
+  };
+}
