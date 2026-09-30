@@ -294,7 +294,8 @@ python -m pip install -e .
 | Sprint 3 | Platform re-architecture (React Router v7, contexts, component library) | ✅ Done |
 | Sprint 4 | Interactive ERD (pan / zoom, PK/FK badges, schema filter) | ✅ Done |
 | Sprint 5 | Schema diff engine (`/api/diff` backend) | ✅ Done |
-| Sprint 6 | Schema diff frontend UI (`/compare` page) | 🔄 In Progress |
+| Sprint 6 | Schema diff frontend UI (`/compare` page) | ✅ Done |
+| Sprint 7 | 50% Performance & UI revamp (code splitting, toast system, drag-drop, job delete, HTML diff report) | ✅ Done |
 | Future | Docker / Compose deployment | 📋 Planned |
 | Future | AWS microservices split | 📋 Planned |
 
