@@ -101,6 +101,8 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ base_job_id: baseJobId, target_job_id: targetJobId })
-    })
+    }),
+  deleteJob: (jobId: string) =>
+    requestJson<void>(`/api/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" })
 };
 

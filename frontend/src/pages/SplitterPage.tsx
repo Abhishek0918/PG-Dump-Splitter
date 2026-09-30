@@ -1,6 +1,6 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { api, getAuthToken } from "../api";
-import { useAppAuth, useWorkspace } from "../contexts/AppContext";
+import { useAppAuth, useWorkspace, useToast } from "../contexts/AppContext";
 import { TreeView } from "../components/TreeView";
 import { SearchResults } from "../components/SearchResults";
 import { SchemaIntelligencePanel } from "../components/SchemaIntelligencePanel";
@@ -44,6 +44,7 @@ export default function SplitterPage() {
     setActiveJob,
     refreshJobs,
     openJob,
+    deleteJob,
     navigatorTree,
     outputTree,
     visualization,
@@ -51,6 +52,9 @@ export default function SplitterPage() {
     restorePlan
   } = useWorkspace();
 
+  const toast = useToast();
+  const [isDragging, setIsDragging] = useState(false);
+  const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null);
   const [activeView, setActiveView] = useState<View>("overview");
   const [inputMode, setInputMode] = useState<InputMode>("path");
   const [dumpPath, setDumpPath] = useState("");
@@ -219,24 +223,30 @@ export default function SplitterPage() {
 
   async function submitPath(event: FormEvent) {
     event.preventDefault();
-    if (!dumpPath.trim()) return setMessage("Enter a dump path.");
+    if (!dumpPath.trim()) {
+      toast.warning("Please enter a SQL dump path.");
+      return setMessage("Enter a dump path.");
+    }
     setBusy(true);
     setMessage("");
     try {
       const job = await api.submitPath(dumpPath.trim());
       updateJobWithSamples(job);
+      toast.success("Job started from path.");
       await refreshJobs(false);
     } catch (error) {
       setBusy(false);
-      setMessage(error instanceof Error ? error.message : String(error));
+      const errMsg = error instanceof Error ? error.message : String(error);
+      setMessage(errMsg);
+      toast.error(errMsg);
     }
   }
 
-  function submitUpload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const input = event.currentTarget.elements.namedItem("dump-file") as HTMLInputElement | null;
-    const file = input?.files?.[0];
-    if (!file) return setMessage("Select a .sql file.");
+  const executeUpload = useCallback((file: File) => {
+    if (!file.name.toLowerCase().endsWith(".sql")) {
+      toast.warning("Please upload a .sql PostgreSQL dump file.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     const formData = new FormData();
@@ -264,18 +274,44 @@ export default function SplitterPage() {
           throw new Error(String((payload as unknown as { detail?: string }).detail || request.statusText));
         }
         updateJobWithSamples(payload);
+        setSelectedUploadFile(null);
+        toast.success(`Upload started for "${file.name}"`);
         void refreshJobs(false);
       } catch (error) {
         setBusy(false);
-        setMessage(error instanceof Error ? error.message : String(error));
+        const errMsg = error instanceof Error ? error.message : String(error);
+        setMessage(errMsg);
+        toast.error(errMsg);
       }
     };
     request.onerror = () => {
       setBusy(false);
       setMessage("Upload failed.");
+      toast.error("Upload failed.");
     };
     request.send(formData);
+  }, [activeJob, refreshJobs, toast, updateJobWithSamples]);
+
+  function submitUpload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedUploadFile) {
+      toast.warning("Please select or drop a .sql file first.");
+      return setMessage("Select a .sql file.");
+    }
+    executeUpload(selectedUploadFile);
   }
+
+  const handleDeleteJob = useCallback(async (jobId: string, jobName: string) => {
+    if (!window.confirm(`Are you sure you want to delete job "${jobName}"? This will delete all split artifacts.`)) {
+      return;
+    }
+    const success = await deleteJob(jobId);
+    if (success) {
+      toast.success(`Job "${jobName}" deleted.`);
+    } else {
+      toast.error(`Could not delete job "${jobName}".`);
+    }
+  }, [deleteJob, toast]);
 
   async function selectObject(objectId?: string) {
     if (!activeJobId || !objectId) return;
@@ -462,9 +498,64 @@ export default function SplitterPage() {
                   ) : (
                     <form className="input-form active" onSubmit={submitUpload}>
                       <label>SQL dump file</label>
-                      <div className="inline-submit">
-                        <input name="dump-file" type="file" accept=".sql" disabled={busy} />
-                        <button className="run-button" disabled={busy}>Upload & Process</button>
+                      <div
+                        className={`drag-drop-zone ${isDragging ? "dragging" : ""} ${selectedUploadFile ? "has-file" : ""}`}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setIsDragging(true);
+                        }}
+                        onDragLeave={() => setIsDragging(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setIsDragging(false);
+                          const file = e.dataTransfer.files?.[0];
+                          if (file) {
+                            if (!file.name.toLowerCase().endsWith(".sql")) {
+                              toast.warning("Please drop a .sql PostgreSQL dump file.");
+                              return;
+                            }
+                            setSelectedUploadFile(file);
+                          }
+                        }}
+                      >
+                        <input
+                          id="file-drop-input"
+                          name="dump-file"
+                          type="file"
+                          accept=".sql"
+                          disabled={busy}
+                          style={{ display: "none" }}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) setSelectedUploadFile(file);
+                          }}
+                        />
+                        {selectedUploadFile ? (
+                          <div className="drop-file-card">
+                            <span className="drop-file-icon">??</span>
+                            <div className="drop-file-info">
+                              <span className="drop-file-name">{selectedUploadFile.name}</span>
+                              <span className="drop-file-size">{formatBytes(selectedUploadFile.size)}</span>
+                            </div>
+                            <button
+                              type="button"
+                              className="tool-button"
+                              onClick={() => setSelectedUploadFile(null)}
+                              disabled={busy}
+                            >
+                              Remove
+                            </button>
+                            <button className="run-button" disabled={busy} type="submit">
+                              {busy ? "Uploading..." : "Process Dump"}
+                            </button>
+                          </div>
+                        ) : (
+                          <label htmlFor="file-drop-input" className="drop-label">
+                            <span className="drop-icon">??</span>
+                            <span className="drop-text-primary">Drag &amp; drop your PostgreSQL dump file here</span>
+                            <span className="drop-text-secondary">or click to browse (.sql files)</span>
+                          </label>
+                        )}
                       </div>
                     </form>
                   )}
@@ -495,6 +586,7 @@ export default function SplitterPage() {
                   localStorage.setItem("pgsplit.compactJobs", next ? "1" : "0");
                 }}
                 onOpen={(jobId) => void openJob(jobId)}
+                onDelete={handleDeleteJob}
                 activeId={activeJobId}
                 filters={{ jobFilter, statusFilter, jobSort, setJobFilter, setStatusFilter, setJobSort }}
               />

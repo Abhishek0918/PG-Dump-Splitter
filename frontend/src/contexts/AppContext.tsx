@@ -4,11 +4,14 @@ import { api, setAuthToken } from "../api";
 import type { ServerUser } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import type { JobResponse, TreeNode, VisualizationPayload, SchemaIntelligencePayload, RestorePlan } from "../types";
+import { ToastProvider, useToast } from "./ToastContext";
+export type { ToastType } from "./ToastContext";
+export { useToast } from "./ToastContext";
 
 export type { ServerUser } from "../api";
 export type ThemeMode = "system" | "light" | "dark";
 
-// ─── helpers ──────────────────────────────────────────
+// --- helpers ------------------------------------------
 function loadLocal<T>(key: string, fallback: T): T {
   try {
     return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback)) as T;
@@ -17,7 +20,7 @@ function loadLocal<T>(key: string, fallback: T): T {
   }
 }
 
-// ─── Auth Context ─────────────────────────────────────
+// --- Auth Context -------------------------------------
 interface AuthContextValue {
   user: ServerUser | null;
   loading: boolean;
@@ -34,7 +37,7 @@ export function useAppAuth(): AuthContextValue {
   return ctx;
 }
 
-// ─── Theme Context ────────────────────────────────────
+// --- Theme Context ------------------------------------
 interface ThemeContextValue {
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
@@ -48,13 +51,14 @@ export function useTheme(): ThemeContextValue {
   return ctx;
 }
 
-// ─── Workspace Context ────────────────────────────────
+// --- Workspace Context --------------------------------
 interface WorkspaceContextValue {
   jobs: JobResponse[];
   activeJob: JobResponse | null;
   setActiveJob: (job: JobResponse | null) => void;
   refreshJobs: (openFirst?: boolean) => Promise<void>;
   openJob: (jobId: string) => Promise<void>;
+  deleteJob: (jobId: string) => Promise<boolean>;
   // Artifact data loaded after a job completes
   navigatorTree: TreeNode | undefined;
   outputTree: TreeNode | undefined;
@@ -71,7 +75,7 @@ export function useWorkspace(): WorkspaceContextValue {
   return ctx;
 }
 
-// ─── Combined Provider ────────────────────────────────
+// --- Combined Provider --------------------------------
 export function AppProviders({ children }: { children: ReactNode }) {
   // Auth
   const auth = useAuth();
@@ -126,6 +130,24 @@ export function AppProviders({ children }: { children: ReactNode }) {
     if (job.status === "completed") await loadArtifacts(jobId);
   }, [loadArtifacts]);
 
+  const deleteJob = useCallback(async (jobId: string) => {
+    try {
+      await api.deleteJob(jobId);
+      setJobs((prev) => prev.filter((j) => j.job_id !== jobId));
+      if (activeJob?.job_id === jobId) {
+        setActiveJob(null);
+        setNavigatorTree(undefined);
+        setOutputTree(undefined);
+        setVisualization(null);
+        setSchemaIntelligence(null);
+        setRestorePlan(null);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [activeJob]);
+
   const refreshJobs = useCallback(async (openFirst = false) => {
     try {
       const payload = await api.jobs();
@@ -134,7 +156,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
         await openJob(payload[0].job_id);
       }
     } catch {
-      // Silently ignore — pages handle their own error display
+      // Silently ignore - pages handle their own error display
     }
   }, [activeJob, openJob]);
 
@@ -145,25 +167,28 @@ export function AppProviders({ children }: { children: ReactNode }) {
   }, [auth.user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <AuthContext.Provider value={auth}>
-      <ThemeContext.Provider value={{ theme, setTheme }}>
-        <WorkspaceContext.Provider
-          value={{
-            jobs,
-            activeJob,
-            setActiveJob,
-            refreshJobs,
-            openJob,
-            navigatorTree,
-            outputTree,
-            visualization,
-            schemaIntelligence,
-            restorePlan,
-          }}
-        >
-          {children}
-        </WorkspaceContext.Provider>
-      </ThemeContext.Provider>
-    </AuthContext.Provider>
+    <ToastProvider>
+      <AuthContext.Provider value={auth}>
+        <ThemeContext.Provider value={{ theme, setTheme }}>
+          <WorkspaceContext.Provider
+            value={{
+              jobs,
+              activeJob,
+              setActiveJob,
+              refreshJobs,
+              openJob,
+              deleteJob,
+              navigatorTree,
+              outputTree,
+              visualization,
+              schemaIntelligence,
+              restorePlan,
+            }}
+          >
+            {children}
+          </WorkspaceContext.Provider>
+        </ThemeContext.Provider>
+      </AuthContext.Provider>
+    </ToastProvider>
   );
 }

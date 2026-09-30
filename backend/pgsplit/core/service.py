@@ -207,6 +207,10 @@ class SplitterService:
             "sql": source_path.read_text(encoding="utf-8"),
         }
 
+    def delete_job(self, job_id: str, user_id: str | None = None) -> bool:
+        """Delete a job record and its events/objects. Returns True if deleted."""
+        return self.store.delete_job(job_id, user_id=user_id)
+
     def diff_jobs(
         self, base_job_id: str, target_job_id: str, user_id: str | None = None
     ) -> dict[str, Any]:

@@ -65,3 +65,70 @@ def test_jobs_are_scoped_by_user(tmp_path) -> None:
     assert [job.job_id for job in store.list_jobs(user_id=user_one.user_id)] == ["job-one"]
     assert store.get_job("job-two", user_id=user_one.user_id) is None
     assert store.get_job("job-two", user_id=user_two.user_id) is not None
+
+
+def test_delete_job_and_user_scoping(tmp_path) -> None:
+    from pgsplit.storage import SQLiteStore
+
+    store = SQLiteStore(tmp_path / "runtime" / "pgsplit.sqlite3")
+    user_one = store.create_user("u1", "One", "one@example.com", "hash")
+    user_two = store.create_user("u2", "Two", "two@example.com", "hash")
+
+    store.create_job("job-1", "one.sql", user_id=user_one.user_id)
+    store.create_job("job-2", "two.sql", user_id=user_two.user_id)
+
+    # User two cannot delete User one's job
+    assert not store.delete_job("job-1", user_id=user_two.user_id)
+    assert store.get_job("job-1", user_id=user_one.user_id) is not None
+
+    # User one can delete their own job
+    assert store.delete_job("job-1", user_id=user_one.user_id)
+    assert store.get_job("job-1", user_id=user_one.user_id) is None
+
+    # Deleting non-existent job returns False
+    assert not store.delete_job("non-existent", user_id=user_one.user_id)
+
+
+def test_delete_job_api_endpoint(tmp_path) -> None:
+    client = _client(tmp_path)
+
+    # Register users
+    reg1 = client.post("/api/auth/register", json={"name": "Alice", "email": "alice@example.com", "password": "PassWord123"})
+    token1 = reg1.json()["access_token"]
+
+    reg2 = client.post("/api/auth/register", json={"name": "Bob", "email": "bob@example.com", "password": "PassWord123"})
+    token2 = reg2.json()["access_token"]
+
+    # Submit job for Alice
+    sql_file = tmp_path / "sample.sql"
+    sql_file.write_text("CREATE TABLE t1 (id int);", encoding="utf-8")
+    job_res = client.post("/api/jobs/path", json={"dump_path": str(sql_file)}, headers={"Authorization": f"Bearer {token1}"})
+    job_id = job_res.json()["job_id"]
+
+    # Unauthenticated delete fails with 401
+    assert client.delete(f"/api/jobs/{job_id}").status_code == 401
+
+    # Bob cannot delete Alice's job -> 404
+    assert client.delete(f"/api/jobs/{job_id}", headers={"Authorization": f"Bearer {token2}"}).status_code == 404
+
+    # Alice deletes her own job -> 204
+    del_res = client.delete(f"/api/jobs/{job_id}", headers={"Authorization": f"Bearer {token1}"})
+    assert del_res.status_code == 204
+
+    # Deleting again -> 404
+    assert client.delete(f"/api/jobs/{job_id}", headers={"Authorization": f"Bearer {token1}"}).status_code == 404
+
+
+def test_sqlite_indexes_created(tmp_path) -> None:
+    from pgsplit.storage import SQLiteStore
+    import sqlite3
+
+    db_path = tmp_path / "runtime" / "pgsplit.sqlite3"
+    _ = SQLiteStore(db_path)
+
+    with sqlite3.connect(db_path) as conn:
+        indexes = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
+        assert "idx_jobs_user_id" in indexes
+        assert "idx_jobs_status" in indexes
+        assert "idx_jobs_created_at" in indexes
+        assert "idx_jobs_user_created" in indexes

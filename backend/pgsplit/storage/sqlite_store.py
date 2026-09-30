@@ -278,8 +278,30 @@ class SQLiteStore:
             CREATE INDEX IF NOT EXISTS idx_job_events_job_id ON job_events(job_id, id);
             CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
             CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+            CREATE INDEX IF NOT EXISTS idx_jobs_user_id ON jobs(user_id);
+            CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
+            CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_jobs_user_created ON jobs(user_id, created_at DESC);
             """
         )
+
+    def delete_job(self, job_id: str, user_id: str | None = None) -> bool:
+        """Delete a job and all its associated data. Returns True if deleted."""
+        with self._lock, self._connect() as connection:
+            if user_id:
+                row = connection.execute(
+                    "SELECT job_id FROM jobs WHERE job_id = ? AND user_id = ?", (job_id, user_id)
+                ).fetchone()
+                if not row:
+                    return False
+            connection.execute("DELETE FROM job_events WHERE job_id = ?", (job_id,))
+            connection.execute("DELETE FROM objects WHERE job_id = ?", (job_id,))
+            result = connection.execute(
+                "DELETE FROM jobs WHERE job_id = ?" + (" AND user_id = ?" if user_id else ""),
+                (job_id, user_id) if user_id else (job_id,)
+            )
+            connection.commit()
+            return result.rowcount > 0
 
     def create_user(self, user_id: str, name: str, email: str, password_hash: str) -> UserRecord:
         created_at = _utc_now()
