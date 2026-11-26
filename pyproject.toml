@@ -20,7 +20,7 @@ dependencies = [
   "uvicorn>=0.30.0",
   "python-multipart>=0.0.9",
   "psutil>=5.9.8",
-  "httpx2>=0.28.0",
+  "httpx>=0.28.0",
 ]
 
 [project.scripts]

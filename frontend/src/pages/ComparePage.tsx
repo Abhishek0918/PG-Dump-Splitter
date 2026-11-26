@@ -197,6 +197,9 @@ export default function ComparePage() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("modified");
   const [filterQuery, setFilterQuery] = useState("");
+  const [schemaFilter, setSchemaFilter] = useState("all");
+  const [otherTypeFilter, setOtherTypeFilter] = useState("all");
+  const [breakingOnly, setBreakingOnly] = useState(false);
 
   const runDiff = useCallback(async () => {
     if (!baseId || !targetId) return;
@@ -250,35 +253,59 @@ export default function ComparePage() {
 
   const needle = filterQuery.trim().toLowerCase();
 
+  const schemaOptions = useMemo(() => {
+    if (!result) return [];
+    return Array.from(new Set([
+      ...result.schemas.added,
+      ...result.schemas.removed,
+      ...result.schemas.common,
+      ...result.tables.added.map((t) => t.schema || "public"),
+      ...result.tables.removed.map((t) => t.schema || "public"),
+      ...result.tables.modified.map((t) => t.schema || "public"),
+      ...result.other_objects.added.map((o) => o.schema || "public"),
+      ...result.other_objects.removed.map((o) => o.schema || "public"),
+    ])).sort();
+  }, [result]);
+
+  const otherTypeOptions = useMemo(() => {
+    if (!result) return [];
+    return Array.from(new Set([...result.other_objects.added, ...result.other_objects.removed].map((o) => o.type))).sort();
+  }, [result]);
+
+  const tableMatches = useCallback((table: { schema?: string | null; name: string }) => {
+    const schema = table.schema || "public";
+    if (schemaFilter !== "all" && schema !== schemaFilter) return false;
+    return !needle || table.name.toLowerCase().includes(needle) || schema.toLowerCase().includes(needle);
+  }, [needle, schemaFilter]);
+
+  const isBreakingTable = useCallback((table: DiffTableChange) => {
+    return table.columns.removed.length > 0 || table.columns.modified.some((col) => col.type_changed || col.nullability_changed) || Boolean(table.primary_key_change) || table.foreign_keys.removed.length > 0;
+  }, []);
+
+  const objectMatches = useCallback((object: { type: string; schema?: string | null; name: string }) => {
+    const schema = object.schema || "public";
+    if (schemaFilter !== "all" && schema !== schemaFilter) return false;
+    if (otherTypeFilter !== "all" && object.type !== otherTypeFilter) return false;
+    return !needle || object.name.toLowerCase().includes(needle) || schema.toLowerCase().includes(needle) || object.type.toLowerCase().includes(needle);
+  }, [needle, otherTypeFilter, schemaFilter]);
+
   const filteredModified = useMemo(() => {
     if (!result) return [];
-    if (!needle) return result.tables.modified;
-    return result.tables.modified.filter(
-      (t) =>
-        t.name.toLowerCase().includes(needle) ||
-        (t.schema && t.schema.toLowerCase().includes(needle))
-    );
-  }, [result, needle]);
+    return result.tables.modified.filter((table) => tableMatches(table) && (!breakingOnly || isBreakingTable(table)));
+  }, [breakingOnly, isBreakingTable, result, tableMatches]);
 
   const filteredAdded = useMemo(() => {
     if (!result) return [];
-    if (!needle) return result.tables.added;
-    return result.tables.added.filter(
-      (t) =>
-        t.name.toLowerCase().includes(needle) ||
-        (t.schema && t.schema.toLowerCase().includes(needle))
-    );
-  }, [result, needle]);
+    return result.tables.added.filter(tableMatches);
+  }, [result, tableMatches]);
 
   const filteredRemoved = useMemo(() => {
     if (!result) return [];
-    if (!needle) return result.tables.removed;
-    return result.tables.removed.filter(
-      (t) =>
-        t.name.toLowerCase().includes(needle) ||
-        (t.schema && t.schema.toLowerCase().includes(needle))
-    );
-  }, [result, needle]);
+    return result.tables.removed.filter(tableMatches);
+  }, [result, tableMatches]);
+
+  const filteredOtherAdded = useMemo(() => result?.other_objects.added.filter(objectMatches) || [], [objectMatches, result]);
+  const filteredOtherRemoved = useMemo(() => result?.other_objects.removed.filter(objectMatches) || [], [objectMatches, result]);
 
   const s = result?.summary;
 
@@ -301,6 +328,9 @@ export default function ComparePage() {
               setBaseId(e.target.value);
               setResult(null);
               setError(null);
+              setSchemaFilter("all");
+              setOtherTypeFilter("all");
+              setBreakingOnly(false);
             }}
           >
             <option value="">Select job</option>
@@ -415,7 +445,7 @@ export default function ComparePage() {
                   >
                     Other Objects{" "}
                     <span className="tab-count">
-                      {result.other_objects.added.length + result.other_objects.removed.length}
+                      {filteredOtherAdded.length + filteredOtherRemoved.length}
                     </span>
                   </button>
                 </div>
@@ -424,10 +454,24 @@ export default function ComparePage() {
                   <input
                     type="text"
                     className="diff-filter-input"
-                    placeholder="Filter tables..."
+                    placeholder="Search object or schema..."
                     value={filterQuery}
                     onChange={(e) => setFilterQuery(e.target.value)}
                   />
+                  <select className="diff-filter-select" value={schemaFilter} onChange={(e) => setSchemaFilter(e.target.value)}>
+                    <option value="all">All schemas</option>
+                    {schemaOptions.map((schema) => <option key={schema} value={schema}>{schema}</option>)}
+                  </select>
+                  {activeTab === "other" && (
+                    <select className="diff-filter-select" value={otherTypeFilter} onChange={(e) => setOtherTypeFilter(e.target.value)}>
+                      <option value="all">All object types</option>
+                      {otherTypeOptions.map((type) => <option key={type} value={type}>{type}</option>)}
+                    </select>
+                  )}
+                  {activeTab === "modified" && (
+                    <label className="diff-check-filter"><input type="checkbox" checked={breakingOnly} onChange={(e) => setBreakingOnly(e.target.checked)} /> Breaking only</label>
+                  )}
+                  <button className="tool-button" onClick={() => { setFilterQuery(""); setSchemaFilter("all"); setOtherTypeFilter("all"); setBreakingOnly(false); }} type="button">Clear Filters</button>
                   <button
                     className="tool-button"
                     onClick={handleExportJson}
@@ -491,12 +535,12 @@ export default function ComparePage() {
                     </div>
                   ))}
                 {activeTab === "other" &&
-                  (result.other_objects.added.length === 0 &&
-                  result.other_objects.removed.length === 0 ? (
+                  (filteredOtherAdded.length === 0 &&
+                  filteredOtherRemoved.length === 0 ? (
                     <div className="empty-state">No other object changes.</div>
                   ) : (
                     <>
-                      {result.other_objects.added.map((o, i) => (
+                      {filteredOtherAdded.map((o, i) => (
                         <div key={`add-${i}`} className="diff-table-card diff-added">
                           <div className="diff-table-header">
                             <span>
@@ -506,7 +550,7 @@ export default function ComparePage() {
                           </div>
                         </div>
                       ))}
-                      {result.other_objects.removed.map((o, i) => (
+                      {filteredOtherRemoved.map((o, i) => (
                         <div key={`rem-${i}`} className="diff-table-card diff-removed">
                           <div className="diff-table-header">
                             <span>

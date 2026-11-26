@@ -1,9 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { api, setAuthToken } from "../api";
 import type { ServerUser } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import type { JobResponse, TreeNode, VisualizationPayload, SchemaIntelligencePayload, RestorePlan } from "../types";
+import type { AuditReport, JobResponse, TreeNode, VisualizationPayload, SchemaIntelligencePayload, RestorePlan } from "../types";
 import { ToastProvider, useToast } from "./ToastContext";
 export type { ToastType } from "./ToastContext";
 export { useToast } from "./ToastContext";
@@ -65,6 +65,7 @@ interface WorkspaceContextValue {
   visualization: VisualizationPayload | null;
   schemaIntelligence: SchemaIntelligencePayload | null;
   restorePlan: RestorePlan | null;
+  auditReport: AuditReport | null;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -107,14 +108,27 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const [visualization, setVisualization] = useState<VisualizationPayload | null>(null);
   const [schemaIntelligence, setSchemaIntelligence] = useState<SchemaIntelligencePayload | null>(null);
   const [restorePlan, setRestorePlan] = useState<RestorePlan | null>(null);
+  const [auditReport, setAuditReport] = useState<AuditReport | null>(null);
+  const activeArtifactJobRef = useRef<string | null>(null);
+
+  const clearArtifacts = useCallback(() => {
+    setNavigatorTree(undefined);
+    setOutputTree(undefined);
+    setVisualization(null);
+    setSchemaIntelligence(null);
+    setRestorePlan(null);
+    setAuditReport(null);
+  }, []);
 
   const loadArtifacts = useCallback(async (jobId: string) => {
-    const [treeResult, vizResult, intelligenceResult, restoreResult] = await Promise.allSettled([
+    const [treeResult, vizResult, intelligenceResult, restoreResult, auditResult] = await Promise.allSettled([
       api.tree(jobId),
       api.visualization(jobId),
       api.schemaIntelligence(jobId),
       api.restorePlan(jobId),
+      api.audit(jobId),
     ]);
+    if (activeArtifactJobRef.current !== jobId) return;
     if (treeResult.status === "fulfilled") {
       setNavigatorTree(treeResult.value.manifest?.navigator);
       setOutputTree(treeResult.value.tree);
@@ -122,13 +136,17 @@ export function AppProviders({ children }: { children: ReactNode }) {
     if (vizResult.status === "fulfilled") setVisualization(vizResult.value);
     if (intelligenceResult.status === "fulfilled") setSchemaIntelligence(intelligenceResult.value);
     if (restoreResult.status === "fulfilled") setRestorePlan(restoreResult.value);
+    if (auditResult.status === "fulfilled") setAuditReport(auditResult.value);
   }, []);
 
   const openJob = useCallback(async (jobId: string) => {
+    activeArtifactJobRef.current = jobId;
+    clearArtifacts();
     const job = await api.job(jobId);
+    if (activeArtifactJobRef.current !== jobId) return;
     setActiveJob(job);
     if (job.status === "completed") await loadArtifacts(jobId);
-  }, [loadArtifacts]);
+  }, [clearArtifacts, loadArtifacts]);
 
   const deleteJob = useCallback(async (jobId: string) => {
     try {
@@ -136,17 +154,14 @@ export function AppProviders({ children }: { children: ReactNode }) {
       setJobs((prev) => prev.filter((j) => j.job_id !== jobId));
       if (activeJob?.job_id === jobId) {
         setActiveJob(null);
-        setNavigatorTree(undefined);
-        setOutputTree(undefined);
-        setVisualization(null);
-        setSchemaIntelligence(null);
-        setRestorePlan(null);
+        activeArtifactJobRef.current = null;
+        clearArtifacts();
       }
       return true;
     } catch {
       return false;
     }
-  }, [activeJob]);
+  }, [activeJob, clearArtifacts]);
 
   const refreshJobs = useCallback(async (openFirst = false) => {
     try {
@@ -183,6 +198,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
               visualization,
               schemaIntelligence,
               restorePlan,
+              auditReport,
             }}
           >
             {children}

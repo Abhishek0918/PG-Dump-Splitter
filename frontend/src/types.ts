@@ -79,7 +79,7 @@ export interface VisualizationPayload {
       schema?: string | null;
       full_name?: string;
       column_count?: number;
-      columns?: Array<{ name: string; data_type?: string; primary_key?: boolean; foreign_key?: boolean }>;
+      columns?: Array<{ name: string; data_type?: string; primary_key?: boolean; foreign_key?: boolean; not_null?: boolean; nullable?: boolean; unique?: boolean; default?: string | null }>;
     }>;
     relationships?: Array<{
       source_table: string;
@@ -177,6 +177,39 @@ export interface SchemaIntelligencePayload {
     dependent_object_count: number;
   }>;
   counts_by_type?: Record<string, number>;
+}
+
+export type AuditSeverity = "critical" | "warning" | "optimization";
+
+export interface AuditIssue {
+  id: string;
+  rule_id: string;
+  severity: AuditSeverity;
+  category: string;
+  title: string;
+  description: string;
+  object_id: string;
+  object_name: string;
+  object_type: string;
+  schema?: string | null;
+  remediation: string;
+  details?: Record<string, unknown>;
+}
+
+export interface AuditReport {
+  job_id: string;
+  summary: {
+    score: number;
+    grade: string;
+    total_issues: number;
+    critical_count: number;
+    warning_count: number;
+    optimization_count: number;
+    passed_checks: number;
+    total_checks: number;
+  };
+  issues: AuditIssue[];
+  passed_rules: string[];
 }
 
 // ── Schema Diff ──────────────────────────────────────────────────────────────

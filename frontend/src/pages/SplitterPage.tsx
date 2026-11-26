@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { api, getAuthToken } from "../api";
 import { useAppAuth, useWorkspace, useToast } from "../contexts/AppContext";
 import { TreeView } from "../components/TreeView";
@@ -9,6 +10,7 @@ import { ErdView } from "../components/ErdView";
 import { DependencyView } from "../components/DependencyView";
 import { SqlPreview } from "../components/SqlPreview";
 import { RestorePlanner } from "../components/RestorePlanner";
+import { HealthAuditPanel } from "../components/HealthAuditPanel";
 import { DetailsCard } from "../components/DetailsCard";
 import { Metric } from "../components/Metric";
 import { downloadAuthorized, emptyUploadJob, filterTree } from "../helpers";
@@ -22,7 +24,7 @@ import {
   safeFilename
 } from "../utils";
 
-type View = "overview" | "files" | "erd" | "dependency" | "sql" | "restore";
+type View = "overview" | "files" | "erd" | "dependency" | "health" | "sql" | "restore";
 type InputMode = "path" | "upload";
 
 const viewLabels: Record<View, string> = {
@@ -31,12 +33,14 @@ const viewLabels: Record<View, string> = {
   erd: "ERD",
   dependency: "Dependency Graph",
   sql: "SQL Preview",
-  restore: "Restore Planner"
+  restore: "Restore Planner",
+  health: "Schema Health"
 };
 
 const tabs = Object.entries(viewLabels) as Array<[View, string]>;
 
 export default function SplitterPage() {
+  const location = useLocation();
   const { user } = useAppAuth();
   const {
     jobs,
@@ -49,13 +53,14 @@ export default function SplitterPage() {
     outputTree,
     visualization,
     schemaIntelligence,
-    restorePlan
+    restorePlan,
+    auditReport
   } = useWorkspace();
 
   const toast = useToast();
   const [isDragging, setIsDragging] = useState(false);
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null);
-  const [activeView, setActiveView] = useState<View>("overview");
+  const [activeView, setActiveView] = useState<View>(() => new URLSearchParams(window.location.search).get("view") === "health" ? "health" : "overview");
   const [inputMode, setInputMode] = useState<InputMode>("path");
   const [dumpPath, setDumpPath] = useState("");
   const [message, setMessage] = useState("");
@@ -81,6 +86,10 @@ export default function SplitterPage() {
 
   const completed = activeJob?.status === "completed";
   const activeJobId = activeJob?.job_id || "";
+
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get("view") === "health") setActiveView("health");
+  }, [location.search]);
 
   useEffect(() => {
     localStorage.setItem("pgsplit.focusMode", focusMode ? "1" : "0");
@@ -613,6 +622,12 @@ export default function SplitterPage() {
           {activeView === "dependency" && (
             <section className="workbench-view active">
               <DependencyView visualization={visualization} filter={objectFilter} />
+            </section>
+          )}
+
+          {activeView === "health" && (
+            <section className="workbench-view active">
+              <HealthAuditPanel report={auditReport} loading={completed && !auditReport} />
             </section>
           )}
 

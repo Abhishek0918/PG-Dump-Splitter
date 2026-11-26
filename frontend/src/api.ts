@@ -78,6 +78,7 @@ export const api = {
   tree: (jobId: string) => requestJson<TreePayload>(`/api/jobs/${encodeURIComponent(jobId)}/tree`),
   visualization: (jobId: string) => requestJson<VisualizationPayload>(`/api/jobs/${encodeURIComponent(jobId)}/visualization`),
   schemaIntelligence: (jobId: string) => requestJson<SchemaIntelligencePayload>(`/api/jobs/${encodeURIComponent(jobId)}/schema-intelligence`),
+  audit: (jobId: string) => requestJson<import("./types").AuditReport>(`/api/jobs/${encodeURIComponent(jobId)}/audit`),
   restorePlan: (jobId: string) => requestJson<RestorePlan>(`/api/jobs/${encodeURIComponent(jobId)}/restore-plan`),
   object: (jobId: string, objectId: string) =>
     requestJson<DumpObject>(`/api/jobs/${encodeURIComponent(jobId)}/object?object_id=${encodeURIComponent(objectId)}`),

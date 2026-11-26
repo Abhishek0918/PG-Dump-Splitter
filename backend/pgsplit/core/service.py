@@ -207,6 +207,44 @@ class SplitterService:
             "sql": source_path.read_text(encoding="utf-8"),
         }
 
+    def audit_job(self, job_id: str, user_id: str | None = None) -> dict[str, Any]:
+        """Run the Schema Health Audit on a completed job's objects."""
+        from pgsplit.audit.engine import SchemaHealthAuditEngine
+        from pgsplit.models.metadata import DumpObject
+        from pgsplit.models.object_types import ObjectType
+
+        job = self.get_job(job_id, user_id=user_id)
+        if job is None:
+            raise FileNotFoundError(f"Job not found: {job_id}")
+        if job.status != "completed":
+            raise ValueError(f"Job {job_id} is not completed (status: {job.status})")
+
+        raw_objects = self.list_objects(job_id, schema=None, object_type=None)
+        objects: list[DumpObject] = []
+        for obj in raw_objects:
+            source = ""
+            try:
+                source_data = self.get_object_source(job_id, obj["object_id"])
+                source = source_data.get("sql", "") if source_data else ""
+            except Exception:
+                pass
+
+            objects.append(
+                DumpObject(
+                    object_id=obj["object_id"],
+                    object_type=ObjectType(obj.get("object_type", "unknown")),
+                    schema=obj.get("schema"),
+                    name=obj.get("name", ""),
+                    statement=source,
+                    dependencies=obj.get("dependencies", []),
+                    attributes=obj.get("attributes", {}),
+                )
+            )
+
+        engine = SchemaHealthAuditEngine()
+        report = engine.audit(objects, job_id=job_id)
+        return report.to_dict()
+
     def delete_job(self, job_id: str, user_id: str | None = None) -> bool:
         """Delete a job record and its events/objects. Returns True if deleted."""
         return self.store.delete_job(job_id, user_id=user_id)

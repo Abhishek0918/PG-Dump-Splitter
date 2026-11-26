@@ -2,6 +2,7 @@ import { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppProviders, useAppAuth } from "./contexts/AppContext";
 import { AppLayout } from "./components/AppLayout";
+import { CommandPalette } from "./components/CommandPalette";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
@@ -55,6 +56,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <AppProviders>
+        <CommandPalette />
         <Suspense fallback={<div className="app-loading">Loading...</div>}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />

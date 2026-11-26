@@ -243,6 +243,15 @@ def create_api(config: SplitterConfig | None = None) -> FastAPI:
         download_name = f"{Path(job.input_name or 'dump').stem}_split_output.zip"
         return FileResponse(archive, media_type="application/zip", filename=download_name)
 
+    @app.get("/api/jobs/{job_id}/audit")
+    def audit_job(job_id: str, user: UserRecord = Depends(auth_dep)) -> dict[str, object]:
+        try:
+            return service.audit_job(job_id, user_id=user.user_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.delete("/api/jobs/{job_id}", status_code=204)
     def delete_job(job_id: str, user: UserRecord = Depends(auth_dep)) -> None:
         deleted = service.delete_job(job_id, user_id=user.user_id)
