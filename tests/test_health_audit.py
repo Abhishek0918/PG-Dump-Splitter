@@ -157,3 +157,62 @@ def test_audit_detects_suboptimal_money_type():
 
     report = engine.audit(objects, job_id="test-suboptimal-type")
     assert any(i.rule_id == "suboptimal_data_type_money" for i in report.issues)
+
+
+def test_audit_detects_redundant_indexes():
+    engine = SchemaHealthAuditEngine()
+
+    objects = [
+        DumpObject(
+            object_id="public.users",
+            object_type=ObjectType.TABLE,
+            schema="public",
+            name="users",
+            statement="CREATE TABLE public.users (id integer PRIMARY KEY, email text);",
+            attributes={
+                "columns": [
+                    {"name": "id", "data_type": "integer", "primary_key": True},
+                    {"name": "email", "data_type": "text"},
+                ]
+            },
+        ),
+        DumpObject(
+            object_id="public.users#indexes.idx_users_email_1",
+            object_type=ObjectType.INDEX,
+            schema="public",
+            name="idx_users_email_1",
+            statement="CREATE INDEX idx_users_email_1 ON public.users (email);",
+        ),
+        DumpObject(
+            object_id="public.users#indexes.idx_users_email_2",
+            object_type=ObjectType.INDEX,
+            schema="public",
+            name="idx_users_email_2",
+            statement="CREATE INDEX idx_users_email_2 ON public.users USING btree (email);",
+        ),
+    ]
+
+    report = engine.audit(objects, job_id="test-redundant-idx")
+    dup_issue = next((i for i in report.issues if i.rule_id == "redundant_index"), None)
+    assert dup_issue is not None
+    assert dup_issue.severity.value == "warning"
+    assert "DROP INDEX CONCURRENTLY IF EXISTS" in dup_issue.remediation
+
+
+def test_audit_detects_view_select_star():
+    engine = SchemaHealthAuditEngine()
+
+    objects = [
+        DumpObject(
+            object_id="public.active_users",
+            object_type=ObjectType.VIEW,
+            schema="public",
+            name="active_users",
+            statement="CREATE VIEW public.active_users AS SELECT * FROM public.users WHERE active = true;",
+        )
+    ]
+
+    report = engine.audit(objects, job_id="test-view-star")
+    view_issue = next((i for i in report.issues if i.rule_id == "view_select_star"), None)
+    assert view_issue is not None
+    assert view_issue.severity.value == "optimization"

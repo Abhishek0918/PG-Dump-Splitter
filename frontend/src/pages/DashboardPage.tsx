@@ -26,7 +26,7 @@ export default function DashboardPage() {
         <div>
           <span className="eyebrow">Workspace</span>
           <h2>Welcome, {user.name || user.email}</h2>
-          <p>Choose the module you want to work with. The splitter keeps the existing IDE features, while the migration planner focuses on PostgreSQL RDS-to-RDS movement.</p>
+          <p>Split PostgreSQL dumps, inspect dependencies and schema health, compare versions, or plan RDS migrations.</p>
         </div>
         <div className="hub-stats">
           <Metric label="Jobs" value={formatCount(jobs.length)} />
@@ -34,29 +34,6 @@ export default function DashboardPage() {
           <Metric label="Running" value={formatCount(runningJobs)} />
           <Metric label="Total Size" value={formatBytes(totalBytes)} />
         </div>
-      </section>
-
-      <section className="module-grid">
-        <button className="module-card profile" onClick={() => navigate("/profile")}>
-          <span className="module-icon">ID</span>
-          <strong>Profile</strong>
-          <p>View your local workspace account, session details, and recent activity.</p>
-        </button>
-        <button className="module-card splitter primary" onClick={() => navigate("/splitter")}>
-          <span className="module-icon">SQL</span>
-          <strong>Database Schema Splitter</strong>
-          <p>Split PostgreSQL dumps, browse objects, preview SQL, generate restore scripts, and download output.</p>
-        </button>
-        <button className="module-card migration" onClick={() => navigate("/migration")}>
-          <span className="module-icon">RDS</span>
-          <strong>Database Migration</strong>
-          <p>Design a PostgreSQL RDS-to-RDS migration runbook with commands, validations, and cutover steps.</p>
-        </button>
-        <button className="module-card diff" onClick={() => navigate("/compare")}>
-          <span className="module-icon">DIFF</span>
-          <strong>Schema Diff</strong>
-          <p>Compare two completed dump jobs side-by-side. Spot added, removed, and modified tables and columns.</p>
-        </button>
       </section>
 
       <section className="hub-panel">

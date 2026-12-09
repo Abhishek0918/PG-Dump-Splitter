@@ -22,6 +22,14 @@ INDEX_COLUMNS_RE = re.compile(
 
 SECURITY_DEFINER_RE = re.compile(r"\bSECURITY\s+DEFINER\b", re.IGNORECASE)
 SEARCH_PATH_RE = re.compile(r"\bSET\s+search_path\b", re.IGNORECASE)
+INDEX_TABLE_COLUMNS_RE = re.compile(
+    r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+.*?\bON\s+(?:ONLY\s+)?(?P<table>[^\s(]+)\s*(?:USING\s+(?P<method>\w+)\s*)?\(\s*(?P<cols>[^)]+)\s*\)",
+    re.IGNORECASE | re.DOTALL,
+)
+VIEW_SELECT_STAR_RE = re.compile(
+    r"\bSELECT\s+(?:[A-Za-z_][A-Za-z0-9_$]*\s*\.\s*)?\*(?!\s*\))",
+    re.IGNORECASE,
+)
 
 
 class SchemaHealthAuditEngine:
@@ -34,15 +42,20 @@ class SchemaHealthAuditEngine:
         functions = [
             o for o in objects if o.object_type in (ObjectType.FUNCTION, ObjectType.PROCEDURE)
         ]
+        views = [
+            o for o in objects if o.object_type in (ObjectType.VIEW, ObjectType.MATERIALIZED_VIEW)
+        ]
 
         issues: list[AuditIssue] = []
         rules = [
             "missing_primary_keys",
             "unindexed_foreign_keys",
+            "redundant_indexes",
             "circular_foreign_keys",
             "security_definer_search_path",
             "suboptimal_data_types",
             "wide_tables",
+            "view_select_star",
         ]
         passed_rules: list[str] = []
 
@@ -57,6 +70,12 @@ class SchemaHealthAuditEngine:
         if not fk_issues:
             passed_rules.append("unindexed_foreign_keys")
         issues.extend(fk_issues)
+
+        # 3. Redundant / Duplicate Indexes
+        dup_idx_issues = self._check_redundant_indexes(indexes)
+        if not dup_idx_issues:
+            passed_rules.append("redundant_indexes")
+        issues.extend(dup_idx_issues)
 
         # 3. Circular Foreign Keys
         circ_issues = self._check_circular_foreign_keys(tables, constraints)
@@ -81,6 +100,12 @@ class SchemaHealthAuditEngine:
         if not wide_issues:
             passed_rules.append("wide_tables")
         issues.extend(wide_issues)
+
+        # 7. SELECT * in Views / Materialized Views
+        view_issues = self._check_view_select_star(views)
+        if not view_issues:
+            passed_rules.append("view_select_star")
+        issues.extend(view_issues)
 
         # Summary calculations
         crit_count = sum(1 for i in issues if i.severity == AuditSeverity.CRITICAL)
@@ -219,7 +244,7 @@ class SchemaHealthAuditEngine:
                                 object_name=t.name,
                                 object_type="table",
                                 schema=t.schema,
-                                remediation=f"CREATE INDEX idx_{t.name}_{col_name} ON {table_display}({col_name});",
+                                remediation=f"CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_{t.name}_{col_name} ON {table_display}({col_name});",
                                 details={"column": col_name},
                             )
                         )
@@ -405,4 +430,72 @@ class SchemaHealthAuditEngine:
                     )
                 )
 
+        return issues
+
+    def _check_redundant_indexes(self, indexes: list[DumpObject]) -> list[AuditIssue]:
+        issues: list[AuditIssue] = []
+        seen_signatures: dict[tuple[str, str, str], DumpObject] = {}
+
+        for idx in indexes:
+            match = INDEX_TABLE_COLUMNS_RE.search(idx.statement or "")
+            if not match:
+                continue
+            table_name = match.group("table").strip().replace('"', "").lower()
+            method = (match.group("method") or "btree").strip().lower()
+            cols = re.sub(r"\s+", " ", match.group("cols").strip().replace('"', "").lower())
+            sig = (table_name, method, cols)
+
+            if sig in seen_signatures:
+                primary = seen_signatures[sig]
+                idx_display = f"{idx.schema}.{idx.name}" if idx.schema else idx.name
+                primary_display = f"{primary.schema}.{primary.name}" if primary.schema else primary.name
+                issues.append(
+                    AuditIssue(
+                        id=f"redundant-idx-{idx.object_id}",
+                        rule_id="redundant_index",
+                        severity=AuditSeverity.WARNING,
+                        category=AuditCategory.PERFORMANCE,
+                        title=f"Redundant index '{idx_display}' duplicates '{primary_display}'",
+                        description=(
+                            f"Index '{idx_display}' indexes the exact same columns ({cols}) with method '{method}' "
+                            f"on '{table_name}' as '{primary_display}'. Duplicate indexes waste storage, "
+                            "slow down INSERT/UPDATE/DELETE operations, and increase WAL volume."
+                        ),
+                        object_id=idx.object_id,
+                        object_name=idx.name,
+                        object_type="index",
+                        schema=idx.schema,
+                        remediation=f"DROP INDEX CONCURRENTLY IF EXISTS {idx_display};",
+                        details={"duplicate_of": primary_display, "table": table_name, "columns": cols},
+                    )
+                )
+            else:
+                seen_signatures[sig] = idx
+
+        return issues
+
+    def _check_view_select_star(self, views: list[DumpObject]) -> list[AuditIssue]:
+        issues: list[AuditIssue] = []
+        for view in views:
+            stmt = view.statement or ""
+            if VIEW_SELECT_STAR_RE.search(stmt):
+                view_display = f"{view.schema}.{view.name}" if view.schema else view.name
+                issues.append(
+                    AuditIssue(
+                        id=f"view-select-star-{view.object_id}",
+                        rule_id="view_select_star",
+                        severity=AuditSeverity.OPTIMIZATION,
+                        category=AuditCategory.STANDARDS,
+                        title=f"View '{view_display}' uses SELECT *",
+                        description=(
+                            f"View '{view_display}' uses 'SELECT *'. In PostgreSQL, SELECT * in views is expanded "
+                            "at creation time, which can break schema migrations and fetch unnecessary columns."
+                        ),
+                        object_id=view.object_id,
+                        object_name=view.name,
+                        object_type=view.object_type.value,
+                        schema=view.schema,
+                        remediation=f"-- Replace SELECT * in {view_display} with an explicit column list.",
+                    )
+                )
         return issues

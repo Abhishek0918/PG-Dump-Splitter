@@ -349,7 +349,7 @@ export default function ComparePage() {
           disabled={!baseId && !targetId}
           type="button"
         >
-          ? Swap
+          Swap
         </button>
 
         <div className="picker-group">
