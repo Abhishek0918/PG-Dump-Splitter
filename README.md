@@ -1,244 +1,118 @@
-<div align="center">
-
-# 🐘 PGSplit Enterprise
-
-**Enterprise-grade PostgreSQL dump analyzer with an interactive IDE-style UI**
+# PGSplit · PostgreSQL Dump Splitter
 
 [![CI](https://github.com/Abhishek0918/PG-Dump-Splitter/actions/workflows/ci.yml/badge.svg)](https://github.com/Abhishek0918/PG-Dump-Splitter/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/Python-3.12%2B-blue?logo=python)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi)](https://fastapi.tiangolo.com)
-[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript)](https://typescriptlang.org)
-[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-Upload a PostgreSQL dump → stream-parse it safely → explore every object, dependency, and restore path through a rich browser UI.
+PGSplit turns a plain-text PostgreSQL dump into **one SQL file per object**, a searchable schema map, and scripts for restoring the database. Inspect the dump locally without connecting to the source database or running its SQL.
 
-</div>
+[Docker quick start](#docker-quick-start) · [CLI](#command-line) · [Restore a dump](#restore-a-dump) · [Development](#development) · [Troubleshooting](#troubleshooting)
 
----
+![PGSplit displaying the bookshop schema, with orders linked to customers and notes linked to orders](docs/images/bookshop-erd.png)
 
-## ✨ What it does
+## Docker quick start
 
-| Feature | Description |
-|---------|-------------|
-| 🚀 **Streaming Parser** | Parses large plain-SQL dumps without loading them into memory |
-| 🗂️ **Object Splitter** | Splits dumps into schemas, tables, views, functions, data, and more |
-| 🔗 **Dependency Graph** | Visualises FK relationships and restore ordering as an interactive ERD |
-| 📋 **Restore Planner** | Generates `full_restore.sql`, `schema_only.sql`, and `data_only.sql` scripts |
-| 🔍 **Schema Intelligence** | Surfaces metrics, hotspots, schema stats, and object counts |
-| 📊 **Schema Diff** | Compares two dump jobs side-by-side and highlights added/removed/modified objects |
-| 🔐 **Auth & Sessions** | Multi-user support with per-user job isolation |
-| 🖥️ **IDE-style UI** | React + Vite SPA served directly from FastAPI |
+Install Git and Docker with Compose v2 or later. On Windows, start Docker Desktop in Linux container mode. The image includes Python and the compiled web interface.
 
----
-
-## 🏗️ Project Structure
-
-```text
-.
-├── backend/
-│   └── pgsplit/
-│       ├── api/           # FastAPI routes & Pydantic schemas
-│       ├── cli/           # Typer CLI commands
-│       ├── core/          # Config, engine, service, catalog, validation
-│       ├── diff/          # Schema diff engine
-│       ├── parser/        # Streaming SQL parser & object detector
-│       ├── extractor/     # Metadata & dependency extractors
-│       ├── dependency/    # Dependency graph & restore ordering
-│       ├── storage/       # SQLite store, migrations, job/object metadata
-│       ├── writers/       # Split file, folder, and manifest writers
-│       ├── models/        # Shared domain models
-│       ├── restore/       # Restore script generation
-│       └── visualization/ # ERD / dependency visualization payloads
-├── frontend/
-│   └── src/               # React 19 + TypeScript + Vite UI
-├── tests/                 # Python test suite (pytest)
-├── config/                # YAML config examples
-├── docs/                  # Architecture & development notes
-├── scripts/               # Helper scripts
-├── deploy/                # Container / deployment scaffolding
-└── var/                   # Runtime output & logs (git-ignored)
-```
-
----
-
-## Try the guided sample
-
-Create a workspace account and select **Try sample dump** on Home. The built-in
-bookshop example contains only synthetic records. Select **Process Dump** to
-run the same analysis as an uploaded file.
-
-1. In **ERD**, select orders to see its relationship to customers. Use **Inspect SQL** to read the definition.
-2. In **Schema Health**, filter for critical findings and inspect the missing primary key on notes. Review recommendations before applying them.
-3. In **Restore Planner**, preview the full script and download the ZIP. Test it in a separate database first.
-
-## Docker pilot
-
-From the repository root, run `docker compose up --build -d` and open
-[the application](http://127.0.0.1:8091). Check startup with `docker compose ps`
-and `docker compose logs pgsplit`. Run `docker compose down` to stop the service.
-The named volume retains accounts and job state across restarts.
-
-Use one process and one replica per volume. The [container profile](config/hosted.yaml)
-allows plain UTF-8 SQL uploads up to 25 MiB, with one active job and two waiting.
-It disables server paths. Finished jobs and their files expire after 24 hours.
-Cleanup runs at startup and every five minutes. Failed or cancelled jobs can
-be retried while their input remains available. Restarted workers mark interrupted
-jobs as failed so you can retry them. Delete a finished job to remove its files early.
-
-Keep the pilot on loopback. Registration is open. Before sharing it publicly,
-complete the access controls, proxy limits, backup and operational checks in
-the [release plan](docs/hosted-release.md). Use only trusted dumps for restores.
-
-## 🚀 Quick Start (Step by Step)
-
-> **Prerequisites:** Python 3.12+, Node.js 18+, npm, Git
-
-### Step 1 — Clone the repository
-
-```bash
+```sh
 git clone https://github.com/Abhishek0918/PG-Dump-Splitter.git
 cd PG-Dump-Splitter
+docker compose up --build -d --wait
+docker compose ps
 ```
 
-### Step 2 — Create and activate a Python virtual environment
+When the service reports `healthy`, open **[PGSplit at localhost:8091](http://127.0.0.1:8091)** and create a workspace account.
 
-**Windows (PowerShell):**
+### Explore the bookshop sample
+
+1. Select **Try sample dump** on Home, then **Process Dump**. The example uses synthetic data.
+2. Open **ERD** and select `shop.orders`. Follow its foreign key to `shop.customers` or choose **Inspect SQL** to read the table definition.
+3. Open **Schema Health** and filter by critical findings. The `shop.notes` table deliberately lacks a primary key. Inspect its columns before choosing a key.
+4. In **Restore Planner**, preview the full script and download the ZIP. Keep its directory structure intact when extracting it.
+
+### Use your own database
+
+Choose **New split** and drop a UTF-8, plain-text `.sql` file into the upload area. To create one, run the following with PostgreSQL client tools installed, replacing `mydb` with your database name.
+
+```sh
+pg_dump --format=plain --encoding=UTF8 --no-owner --file=mydb.sql mydb
+```
+
+Custom, directory, tar and compressed archives need conversion or decompression before upload. Renaming an archive to `.sql` does not convert it.
+
+| Task | Where to go |
+| --- | --- |
+| Find a function, table or view | Search the **Navigator** and open **SQL Preview**. |
+| Check what depends on a table | Explore **Dependency Graph** or export the **ERD** as SVG. |
+| Review changes between releases | Process two dumps, then select the before and after jobs in **Compare**. This compares schemas, not row data. |
+| Investigate a failed split | Open the job console, review its last stage and retry while the input is available. |
+| Plan an RDS migration | **Migration** generates command templates and a checklist. You run the commands separately. |
+
+## Storage and limits
+
+The [Compose service](compose.yaml) binds to `127.0.0.1:8091`. It stores accounts, sessions, job metadata and files in a named volume mounted at `/app/var`.
+
+| [Docker configuration](config/hosted.yaml) | Default |
+| --- | --- |
+| Upload limit | 25 MiB per file |
+| Processing capacity | One running job and two waiting |
+| Finished job retention | 24 hours, with cleanup at startup and every five minutes |
+| Server filesystem paths | Disabled |
+
+Download important results before they expire. Deleting a finished job removes its managed files early. Cancel a running job before deleting it. After an unexpected restart, interrupted jobs are marked failed and can be retried.
+
+> [!WARNING]
+> Keep this configuration local. Registration is open, and uploads and generated archives may contain sensitive data. Use one application process per volume. Review the [hosted release plan](docs/hosted-release.md) before exposing the service to other users.
+
+| Operation | Command |
+| --- | --- |
+| Follow logs | `docker compose logs -f --tail 100 pgsplit` |
+| Stop and start again | `docker compose stop` then `docker compose start` |
+| Rebuild after code or configuration changes | `docker compose up --build -d --wait` |
+| Remove containers while keeping the volume | `docker compose down` |
+
+**Avoid `docker compose down -v`** unless you intend to delete the workspace volume, including accounts and stored jobs.
+
+## Command line
+
+Use the CLI for scripted processing or files above the web upload limit. It requires Python 3.12 or later. Run these commands from the repository root.
+
+**Windows PowerShell**
+
 ```powershell
 py -3.12 -m venv .venv
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 .\.venv\Scripts\Activate.ps1
-```
-
-**macOS / Linux:**
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-### Step 3 — Install Python dependencies
-
-```bash
-python -m pip install --upgrade pip
 python -m pip install -e .
 ```
 
-> `pyproject.toml` is the authoritative package definition. `requirements.txt` is kept for simple pip compatibility.
+**macOS or Linux**
 
-### Step 4 — Build the frontend
-
-```bash
-cd frontend
-npm install
-npm run build
-cd ..
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
 ```
 
-### Step 5 — Start the server
+Try the [included SQL fixture](tests/fixtures/restore.sql). Choose a fresh output directory for each split.
 
-```bash
-python -m pgsplit serve --host 127.0.0.1 --port 8091
+```sh
+python -m pgsplit validate tests/fixtures/restore.sql
+python -m pgsplit split tests/fixtures/restore.sql --output var/demo
+python -m pgsplit graph var/demo
+python -m pgsplit restore var/demo --mode full
 ```
 
-### Step 6 — Open the app
+The `restore` command generates scripts and displays their order. It does **not** execute them. Run `python -m pgsplit --help` for the full command list.
 
-```
-http://127.0.0.1:8091
-```
+### What the split produces
 
-Register an account on first launch, then upload or point to a PostgreSQL dump file to start analyzing.
-
----
-
-## 🛠️ Development Mode
-
-Run the backend and frontend separately so that Vite HMR picks up your React changes instantly:
-
-**Terminal 1 — Backend API:**
-```bash
-python -m pgsplit serve --host 127.0.0.1 --port 8091
-```
-
-**Terminal 2 — Frontend dev server:**
-```bash
-cd frontend
-npm run dev
-```
-
-Open the Vite dev server at `http://127.0.0.1:5173` — it proxies `/api` requests to port `8091`.
-
-> If `frontend/dist` is missing when running in production mode, FastAPI returns a setup page with build instructions.
-
----
-
-## 🖥️ CLI Reference
-
-```bash
-# Validate a dump file
-pgsplit validate /path/to/dump.sql
-
-# Split a dump into objects
-pgsplit split /path/to/dump.sql --output ./var/output
-
-# Inspect the dependency graph
-pgsplit graph ./var/output
-
-# Generate restore scripts
-pgsplit restore ./var/output --mode full
-
-# Start the web UI & API server
-pgsplit serve --host 127.0.0.1 --port 8091
-```
-
-The module entrypoint works equally well:
-```bash
-python -m pgsplit serve --host 127.0.0.1 --port 8091
-```
-
----
-
-## 📡 API Reference
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/auth/register` | Register a new user |
-| `POST` | `/api/auth/login` | Log in and receive a session token |
-| `POST` | `/api/auth/logout` | Invalidate the current session |
-| `GET` | `/api/auth/me` | Get the authenticated user's profile |
-| `POST` | `/api/jobs/path` | Start a job from a local dump path |
-| `POST` | `/api/jobs/upload` | Upload a `.sql` file and start a job |
-| `GET` | `/api/jobs` | List all jobs for the current user |
-| `GET` | `/api/jobs/{job_id}` | Job status and progress |
-| `GET` | `/api/jobs/{job_id}/events` | Job console event log |
-| `GET` | `/api/jobs/{job_id}/objects` | Split object metadata |
-| `GET` | `/api/jobs/{job_id}/search` | Search completed objects |
-| `GET` | `/api/jobs/{job_id}/tree` | Output file tree |
-| `GET` | `/api/jobs/{job_id}/source` | Object SQL source |
-| `GET` | `/api/jobs/{job_id}/restore-plan` | Restore plan metadata |
-| `GET` | `/api/jobs/{job_id}/restore-script` | Restore script content |
-| `GET` | `/api/jobs/{job_id}/restore-download` | Download restore assets |
-| `GET` | `/api/jobs/{job_id}/download` | Download split output as ZIP |
-| `POST` | `/api/diff` | Compare two completed jobs (schema diff) |
-
-> All endpoints except `/api/auth/register` and `/api/auth/login` require a `Bearer` token.
-
----
-
-## 📂 Output Layout
-
-After a job completes, the split output is structured as:
+The CLI writes to the directory you choose. Web jobs expose the same output structure through the downloaded ZIP. A typical bundle contains these files.
 
 ```text
-var/output/<job_id>/
-├── schemas/             # Per-schema DDL files
-├── global/              # Global objects (roles, extensions)
-├── data/                # Table data files
-├── manifest/
-│   ├── manifest.json
-│   ├── objects.json
-│   ├── dependency_graph.json
-│   ├── restore_order.json
-│   └── statistics.json
+var/demo/
+├── schemas/                  Per-schema object definitions
+├── global/                   Objects outside a schema
+├── data/                     COPY statements and rows
+├── manifest/                 Object catalog, dependencies and restore order
+├── combined_restore.sql      Combined SQL script
 └── restore/
     ├── full_restore.sql
     ├── schema_only.sql
@@ -247,107 +121,103 @@ var/output/<job_id>/
     └── restore_manifest.json
 ```
 
----
+## Restore a dump
 
-## ⚙️ Configuration
+Only execute SQL from a trusted source. Review the generated plan, warnings, required roles and extensions first. A successful split alone does not guarantee a successful restore.
 
-Create a YAML config file to restrict what the server accepts:
+From the extracted bundle root, use `psql` against an **empty, disposable database**. The following example creates a database named `pgsplit_demo` on your configured PostgreSQL server.
 
-```yaml
-# config/local.yaml
-allow_path_jobs: true
-allowed_path_roots:
-  - "/data/pg-dumps"
-max_upload_bytes: 2147483648   # 2 GB
+```sh
+createdb pgsplit_demo
+psql -X -v ON_ERROR_STOP=1 -d pgsplit_demo -f restore/full_restore.sql
 ```
 
-Pass it at startup:
-```bash
-python -m pgsplit serve --config config/local.yaml
+For the CLI example, change into `var/demo` before running those commands. The full script includes other files by relative path. Use either the full script or `combined_restore.sql` for a given restore. Running both against the same target can duplicate objects or data.
+
+For the included fixture, verify that order 10 resolves to `banana`.
+
+```sql
+SELECT o.id, i.label
+FROM demo.orders AS o
+JOIN demo.items AS i ON i.id = o.item;
 ```
 
-Runtime data is always written under `var/` which is git-ignored:
+## Development
+
+The [FastAPI backend](backend/pgsplit/api) and the CLI share the [split engine](backend/pgsplit/core/engine.py). A background worker writes SQL files and manifests to disk. SQLite tracks jobs, events, accounts and object metadata. The [React frontend](frontend/src) uses TypeScript and Vite.
+
+### Run with live reload
+
+Complete the [Python setup](#command-line) and install Node.js 22 with npm. Stop Compose first if it occupies port 8091. Run both terminals from the repository root.
+
+**Terminal 1 · API** — use the activated Python environment.
+
+```sh
+python -m pgsplit serve --host 127.0.0.1 --port 8091 --config config/default.yaml
 ```
-var/runtime/
-var/output/
-var/logs/
+
+**Terminal 2 · Frontend**
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run dev
 ```
 
----
+Open [Vite on port 5173](http://127.0.0.1:5173). It proxies API calls to FastAPI. Browse the [interactive API reference](http://127.0.0.1:8091/docs) for request schemas and authentication requirements.
 
-## ✅ Running Tests & Verification
+The [development profile](config/default.yaml) uses the checkout's `var/` directory, separate from Docker storage. It enables local path jobs with no directory restrictions and sets a 2 GiB upload limit. Use it only on a trusted machine.
 
-### Browser workflows
+### Run checks
 
-The Playwright tests create disposable accounts and jobs. Use a separate test
-instance on port 8092, with no production data mounted. From the repository root, run
+```sh
+python -m pytest -q
+npm --prefix frontend run build
+```
 
-```powershell
-docker build -f deploy/Dockerfile -t pgsplit:phase2 .
-docker run --rm -d --name pgsplit-phase2-ui -p 127.0.0.1:8092:8091 pgsplit:phase2
+<details>
+<summary>Browser tests with Playwright</summary>
+
+The tests create accounts and jobs. Run them against a disposable instance on port 8092. Wait for the container to report `healthy` before starting the tests.
+
+```sh
+docker build -f deploy/Dockerfile -t pgsplit:ui-check .
+docker run --rm -d --name pgsplit-ui-check -p 127.0.0.1:8092:8091 pgsplit:ui-check
+docker ps --filter name=pgsplit-ui-check
+```
+
+```sh
 cd frontend
-npm ci
 npx playwright install chromium --only-shell
 npm run test:e2e
-docker stop pgsplit-phase2-ui
+cd ..
+docker stop pgsplit-ui-check
 ```
 
-GitHub Actions runs these tests on its temporary Compose service on port 8091.
+The [CI workflow](.github/workflows/ci.yml) uses its own temporary Compose instance on port 8091.
 
-```bash
-# Run the full test suite
-python -m pytest -q
+</details>
 
-# Compile-check all Python source
-python -m compileall backend tests
+<details>
+<summary>PostgreSQL restore verification</summary>
 
-# Type-check and build the frontend
-cd frontend && npm run build
+With `initdb`, `pg_ctl`, `createdb` and `psql` on your PATH, run the following as a standard user.
+
+```sh
+python scripts/check_restore.py
 ```
 
----
+The script starts a temporary PostgreSQL cluster and compares the original fixture, combined SQL and full restore script in separate databases.
 
-## 🔄 Troubleshooting
+</details>
 
-**Virtual environment broken after moving or renaming the project folder?**
+## Troubleshooting
 
-Windows venv launchers store the absolute path at creation time. Recreate it:
+| Symptom | What to check |
+| --- | --- |
+| Docker cannot connect to the engine | Start Docker Desktop and confirm `docker version` lists a server. On Windows, restart if you just enabled WSL 2. |
+| Port 8091 is occupied | Stop the native API or the existing Compose service before starting the other one. |
+| The UI is missing or outdated | Rebuild with `docker compose up --build -d --wait`. For native development, use Vite on port 5173. |
+| An upload fails | Check the size, UTF-8 encoding, available disk space and queue capacity. Make sure each `COPY ... FROM stdin` block ends with `\.` on its own line. |
+| Jobs disappeared | Check the signed-in account, storage volume and retention window. Docker and native development use separate stores. |
 
-```powershell
-deactivate                               # skip if no venv is active
-Remove-Item -Recurse -Force .\.venv
-py -3.12 -m venv .venv
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -e .
-```
-
-**Folder path contains spaces?** Use quotes:
-```powershell
-& "C:\path with spaces\PG-Dump-Splitter\.venv\Scripts\python.exe" -m pgsplit --help
-```
-
----
-
-## 🗺️ Roadmap
-
-| Sprint | Feature | Status |
-|--------|---------|--------|
-| Sprint 1 | Backend auth (register / login / sessions) | ✅ Done |
-| Sprint 2 | Frontend auth (Bearer tokens, session hooks) | ✅ Done |
-| Sprint 3 | Platform re-architecture (React Router v7, contexts, component library) | ✅ Done |
-| Sprint 4 | Interactive ERD (pan / zoom, PK/FK badges, schema filter) | ✅ Done |
-| Sprint 5 | Schema diff engine (`/api/diff` backend) | ✅ Done |
-| Sprint 6 | Schema diff frontend UI (`/compare` page) | ✅ Done |
-| Sprint 7 | 50% Performance & UI revamp (code splitting, toast system, drag-drop, job delete, HTML diff report) | ✅ Done |
-| Phase 1 | Docker / Compose pilot | Image verification in CI |
-| Future | AWS microservices split | 📋 Planned |
-
-Start with the [architecture review and hosted release plan](docs/hosted-release.md) for the first working deployment. See the [AWS architecture proposal](docs/aws-microservices-plan.md) for longer-term scaling options.
-
----
-
-## 📄 License
-
-MIT — see [LICENSE](LICENSE).
+For implementation details, see the [architecture notes](docs/architecture.md). The [release plan](docs/hosted-release.md) tracks work toward hosted deployment.
