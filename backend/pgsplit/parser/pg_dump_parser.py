@@ -23,15 +23,16 @@ ALTER_FK_RE = re.compile(
 class ParsedStatement:
     raw_text: str
     dump_object: DumpObject
+    payload: object | None = None
 
 
 class PgDumpParser:
     def __init__(self, encoding: str = "utf-8") -> None:
         self.statement_parser = StatementParser(encoding=encoding)
 
-    def parse(self, dump_path: Path):
+    def parse(self, dump_path: Path, payload=None, check=None):
         seen_ids: dict[str, int] = {}
-        for raw in self.statement_parser.parse_file(dump_path):
+        for raw in self.statement_parser.parse_file(dump_path, payload, check):
             detected = detect_object(raw.text, is_copy_data=raw.is_copy_data)
             base_object_id = self._build_object_id(
                 detected.object_type,
@@ -56,7 +57,7 @@ class PgDumpParser:
                 line_start=raw.line_start,
                 line_end=raw.line_end,
             )
-            yield ParsedStatement(raw_text=raw.text, dump_object=dump_object)
+            yield ParsedStatement(raw_text=raw.text, dump_object=dump_object, payload=payload if raw.is_copy_data else None)
 
     @staticmethod
     def _extract_attributes(object_type: ObjectType, statement: str) -> dict[str, object]:

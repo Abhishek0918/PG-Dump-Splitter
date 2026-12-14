@@ -2,7 +2,9 @@
 
 import os
 import re
+import zipfile
 import shutil
+from threading import Event, RLock
 from pathlib import Path
 
 from pgsplit.core.config import SplitterConfig
@@ -21,10 +23,19 @@ class DumpAnalysisRunner:
     def __init__(self, config: SplitterConfig, store: SQLiteStore) -> None:
         self.config = config
         self.store = store
+        self.lock = RLock()
+        self.active: dict[str, Event] = {}
 
     def run(self, job_id: str, source_path: Path) -> None:
-        self.store.mark_running(job_id)
+        stop = self.active.setdefault(job_id, Event())
+
+        def check():
+            if stop.is_set():
+                raise InterruptedError("Cancelled")
+
         try:
+            check()
+            self.store.mark_running(job_id)
             job_root = self.config.jobs_dir / job_id
             output_root = job_root / "output"
             output_root.mkdir(parents=True, exist_ok=True)
@@ -32,6 +43,7 @@ class DumpAnalysisRunner:
             split_result = DumpSplitterEngine(self.config).split_dump(
                 source_path,
                 output_root,
+                check=check,
                 progress_callback=lambda percent, stage, step, processed, objects: self.store.update_progress(
                     job_id,
                     percent,
@@ -44,6 +56,7 @@ class DumpAnalysisRunner:
             )
             objects = split_result.objects
             warnings = split_result.warnings
+            check()
             self.store.replace_objects(job_id, objects)
             self.store.update_progress(
                 job_id,
@@ -53,21 +66,40 @@ class DumpAnalysisRunner:
                 objects_processed=len(objects),
                 memory_bytes=memory_bytes(),
             )
-            archive_path = self._archive_output(output_root, job.input_name if job else None)
-            self.store.mark_completed(
-                job_id=job_id,
-                output_dir=output_root,
-                archive_path=archive_path,
-                object_count=len(objects),
-                warning_count=len(warnings),
-            )
-        except Exception as exc:  # pragma: no cover - background task exception path
-            self.store.mark_failed(job_id, str(exc))
+            archive_path = self._archive_output(output_root, job.input_name if job else None, check)
+            with self.lock:
+                check()
+                self.store.mark_completed(
+                    job_id=job_id,
+                    output_dir=output_root,
+                    archive_path=archive_path,
+                    object_count=len(objects),
+                    warning_count=len(warnings),
+                )
+        except Exception as exc:
+            # A retry always gets a new job ID. Never retain a partial archive.
+            shutil.rmtree(self.config.jobs_dir / job_id, ignore_errors=True)
+            if stop.is_set():
+                self.store.mark_failed(job_id, "Cancelled", "cancelled")
+            else:
+                message = str(exc) if self.config.allow_path_jobs else "Processing failed. Check the SQL dump and retry."
+                self.store.mark_failed(job_id, message)
+        finally:
+            with self.lock:
+                self.active.pop(job_id, None)
 
     @staticmethod
-    def _archive_output(output_root: Path, input_name: str | None = None) -> Path:
+    def _archive_output(output_root: Path, input_name: str | None = None, check=None) -> Path:
         archive_base = output_root.parent / archive_basename(input_name)
-        archive_path = shutil.make_archive(str(archive_base), "zip", root_dir=output_root)
+        archive_path = str(archive_base) + ".zip"
+        with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in output_root.rglob("*"):
+                if path.is_file():
+                    with path.open("rb") as src, archive.open(path.relative_to(output_root).as_posix(), "w", force_zip64=True) as dst:
+                        while chunk := src.read(262144):
+                            if check:
+                                check()
+                            dst.write(chunk)
         return Path(archive_path)
 
 

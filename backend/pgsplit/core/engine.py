@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import TemporaryFile
 
 from pgsplit.core.catalog import build_catalog_payload
 from pgsplit.core.config import SplitterConfig
@@ -35,6 +36,7 @@ class DumpSplitterEngine:
         dump_path: Path,
         output_root: Path | None = None,
         progress_callback: ProgressCallback | None = None,
+        check=None,
     ) -> SplitResult:
         output_root = output_root or self.config.output_dir
         self._emit_progress(progress_callback, 3, "preparing", "Preparing output folders")
@@ -47,10 +49,22 @@ class DumpSplitterEngine:
         last_percent = -1
         self._emit_progress(progress_callback, 5, "parsing", "Reading dump stream", 0)
 
-        for index, parsed in enumerate(self.parser.parse(dump_path), start=1):
+        def statements():
+            with TemporaryFile(mode="w+", encoding="utf-8", newline="") as payload:
+                yield from self.parser.parse(dump_path, payload, check)
+
+        for index, parsed in enumerate(statements(), start=1):
             obj = parsed.dump_object
             processed_bytes += len(parsed.raw_text.encode(self.config.default_encoding, errors="replace"))
-            self.file_writer.write(output_root, obj)
+            written = self.file_writer.write(output_root, obj)
+            if parsed.payload:
+                parsed.payload.seek(0)
+                with written.open("a", encoding="utf-8", newline="") as dest:
+                    while chunk := parsed.payload.read(65536):
+                        if check:
+                            check()
+                        dest.write(chunk)
+                        processed_bytes += len(chunk.encode("utf-8"))
             graph.add_object(obj)
             obj.statement = ""
             result.objects.append(obj)
@@ -92,7 +106,7 @@ class DumpSplitterEngine:
         self.manifest_writer.write_summary(output_root, result.objects, graph.edge_count(), len(restore_plan))
         if self.config.write_combined_restore:
             self._emit_progress(progress_callback, 91, "writing", "Writing combined restore file", min(processed_bytes, file_size), len(result.objects))
-            self._write_combined_restore(output_root, restore_plan, result.objects)
+            self._write_combined_restore(output_root, restore_plan, result.objects, check)
 
         self._emit_progress(progress_callback, 94, "writing", "Split output written", min(processed_bytes, file_size), len(result.objects))
         result.statistics = {
@@ -108,6 +122,7 @@ class DumpSplitterEngine:
         output_root: Path,
         restore_plan: list[dict[str, object]],
         objects: list[DumpObject],
+        check=None,
     ) -> None:
         object_by_path = {obj.path: obj for obj in objects if obj.path}
         object_by_id = {obj.object_id: obj for obj in objects}
@@ -121,7 +136,14 @@ class DumpSplitterEngine:
                     continue
                 source_path = output_root / path if path else None
                 if source_path is not None and source_path.exists():
-                    statement = source_path.read_text(encoding="utf-8").rstrip()
+                    handle.write(f"-- {obj.object_type.value}: {obj.object_id}\n")
+                    with source_path.open(encoding="utf-8") as src:
+                        while chunk := src.read(65536):
+                            if check:
+                                check()
+                            handle.write(chunk)
+                    handle.write("\n")
+                    continue
                 else:
                     statement = obj.statement.rstrip()
                 if not statement:

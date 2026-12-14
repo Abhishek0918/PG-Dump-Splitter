@@ -38,7 +38,7 @@ function buildFkDependencyTree(relationships: ErdRelationship[], filter: string)
   return {
     parentCount: rows.length,
     dependentTableCount: dependentTables.size,
-    relationshipCount: relationships.length,
+    relationshipCount: rows.reduce((n,r)=>n+r.children.length,0),
     parents: rows,
   };
 }
@@ -96,11 +96,12 @@ function summarizeDependencies(dependencies: string[]): string {
   return remaining > 0 ? `${visible} +${remaining} more` : visible;
 }
 
-export function DependencyView({ visualization, filter }: { visualization: VisualizationPayload | null; filter: string }) {
-  const [objectType, setObjectType] = useState("functions");
+export function DependencyView({ visualization, filter, onSelect }: { onSelect:(id:string)=>void; visualization: VisualizationPayload | null; filter: string }) {
+  const [query, setQuery] = useState("");
+  const [objectType, setObjectType] = useState("views");
   const relationships = visualization?.erd?.relationships || [];
-  const tableTree = buildFkDependencyTree(relationships, filter);
-  const dependentObjects = buildDependentObjects(visualization, objectType, filter);
+  const tableTree = buildFkDependencyTree(relationships, query || filter);
+  const dependentObjects = buildDependentObjects(visualization, objectType, query || filter);
   const objectTypes = ["functions", "views", "constraints", "indexes", "triggers", "materialized_views", "policies", "sequences"];
 
   if (!visualization) {
@@ -109,6 +110,7 @@ export function DependencyView({ visualization, filter }: { visualization: Visua
 
   return (
     <div className="diagram-wrap dependency-diagram-wrap">
+      <input type="search" aria-label="Filter dependencies" placeholder="Filter by table, column or constraint" value={query} onChange={e=>setQuery(e.target.value)}/>
       <div className="viz-stat-row">
         <Metric label="Parent Tables" value={formatCount(tableTree.parentCount)} />
         <Metric label="Dependent Tables" value={formatCount(tableTree.dependentTableCount)} />
@@ -127,13 +129,13 @@ export function DependencyView({ visualization, filter }: { visualization: Visua
               {tableTree.parents.slice(0, 80).map((parent) => (
                 <article className="dependency-parent" key={parent.table}>
                   <div className="dependency-parent-head">
-                    <strong>{parent.table}</strong>
+                    <button className="object-link" onClick={()=>onSelect(parent.table)}>{parent.table}</button>
                     <span>{formatCount(parent.children.length)} child tables</span>
                   </div>
                   <div className="dependency-children">
                     {parent.children.slice(0, 24).map((child) => (
                       <div className="dependency-child" key={`${parent.table}-${child.table}`}>
-                        <span>{child.table}</span>
+                        <button className="object-link" onClick={()=>onSelect(child.table)}>{child.table}</button>
                         <small>{child.columns.join(", ") || "FK"} -&gt; {child.targetColumns.join(", ") || "PK"}</small>
                       </div>
                     ))}
@@ -152,7 +154,7 @@ export function DependencyView({ visualization, filter }: { visualization: Visua
               <h3>Other Dependent Objects</h3>
               <p>Objects that depend on tables or other database objects.</p>
             </div>
-            <select value={objectType} onChange={(event) => setObjectType(event.target.value)}>
+            <select aria-label="Dependent object type" value={objectType} onChange={(event) => setObjectType(event.target.value)}>
               {objectTypes.map((type) => <option key={type} value={type}>{type.replace("_", " ")}</option>)}
             </select>
           </div>
@@ -161,7 +163,7 @@ export function DependencyView({ visualization, filter }: { visualization: Visua
               <article className="dependent-object" key={item.id}>
                 <span className={`tree-icon icon-${item.type}`}>{iconText(item.type)}</span>
                 <div>
-                  <strong>{item.id}</strong>
+                  <button className="object-link" onClick={()=>onSelect(item.id)}>{item.id}</button>
                   <small>depends on {item.dependsOn}</small>
                 </div>
               </article>

@@ -86,6 +86,9 @@ export const api = {
     requestJson<SourcePayload>(`/api/jobs/${encodeURIComponent(jobId)}/source?object_id=${encodeURIComponent(objectId)}`),
   search: (jobId: string, query: string) =>
     requestJson<SearchPayload>(`/api/jobs/${encodeURIComponent(jobId)}/search?q=${encodeURIComponent(query)}&limit=80`),
+  capabilities: () => requestJson<{path_jobs: boolean; max_upload_bytes: number; retention_hours: number}>("/api/capabilities"),
+  control: (id: string, action: "cancel" | "retry") =>
+    requestJson<JobResponse>('/api/jobs/' + id + '/' + action, { method: "POST" }),
   submitPath: (dumpPath: string) =>
     requestJson<JobResponse>("/api/jobs/path", {
       method: "POST",

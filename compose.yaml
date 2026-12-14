@@ -1,0 +1,17 @@
+services:
+  pgsplit:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "127.0.0.1:8091:8091"
+    volumes:
+      - runtime:/app/var
+    restart: unless-stopped
+    stop_grace_period: 60s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  runtime:

@@ -76,11 +76,11 @@ def test_restore_generator_writes_phase_scripts_and_preserves_order() -> None:
     data_only = (output / "restore" / "data_only.sql").read_text(encoding="utf-8")
     post_data = (output / "restore" / "post_data.sql").read_text(encoding="utf-8")
 
-    assert full.index("\\i ../global/extensions/uuid-ossp.sql") < full.index("\\i ../schemas/public/schema.sql")
-    assert full.index("\\i ../schemas/public/tables/users.sql") < full.index("\\i ../data/public.users.copy.sql")
-    assert "\\i ../data/public.users.copy.sql" not in schema_only
-    assert "\\i ../data/public.users.copy.sql" in data_only
-    assert "\\i ../schemas/public/views/user_roles.sql" in post_data
+    assert full.index("\\ir ../global/extensions/uuid-ossp.sql") < full.index("\\ir ../schemas/public/schema.sql")
+    assert full.index("\\ir ../schemas/public/tables/users.sql") < full.index("\\ir ../data/public.users.copy.sql")
+    assert "\\ir ../data/public.users.copy.sql" not in schema_only
+    assert "\\ir ../data/public.users.copy.sql" in data_only
+    assert "\\ir ../schemas/public/views/user_roles.sql" in post_data
     assert find_restore_script(manifest, "schema-only")["script_name"] == "schema_only.sql"
     shutil.rmtree(workspace, ignore_errors=True)
 
@@ -94,10 +94,10 @@ def test_schema_restore_includes_global_dependencies_and_warns_for_external_sche
     public_script = find_restore_script(manifest, "schema", "public")
     public_sql = (output / public_script["path"]).read_text(encoding="utf-8")
 
-    assert "\\i ../global/extensions/uuid-ossp.sql" in public_sql
-    assert "\\i ../schemas/public/tables/users.sql" in public_sql
-    assert "\\i ../data/public.users.copy.sql" in public_sql
-    assert "\\i ../schemas/auth/tables/roles.sql" not in public_sql
+    assert "\\ir ../global/extensions/uuid-ossp.sql" in public_sql
+    assert "\\ir ../schemas/public/tables/users.sql" in public_sql
+    assert "\\ir ../data/public.users.copy.sql" in public_sql
+    assert "\\ir ../schemas/auth/tables/roles.sql" not in public_sql
     assert public_script["warnings"] == ["public.user_roles depends on auth.roles outside this restore scope"]
     shutil.rmtree(workspace, ignore_errors=True)
 

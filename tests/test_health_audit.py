@@ -58,6 +58,8 @@ def test_audit_detects_missing_primary_key():
     pk_issue = next(i for i in report.issues if i.rule_id == "missing_primary_key")
     assert pk_issue.severity.value == "critical"
     assert "logs" in pk_issue.title
+    assert "verify uniqueness" in pk_issue.remediation.lower()
+    assert "PRIMARY KEY (id)" not in pk_issue.remediation
 
 
 def test_audit_detects_unindexed_foreign_key():

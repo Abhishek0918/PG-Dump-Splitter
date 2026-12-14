@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from typing import TextIO
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
 
@@ -24,7 +25,7 @@ def _has_sql_text(value: str) -> bool:
     return bool(without_comments.strip())
 
 
-def stream_sql_statements(lines: Iterable[str]) -> Generator[RawStatement, None, None]:
+def stream_sql_statements(lines: Iterable[str], payload: TextIO | None = None, check=None) -> Generator[RawStatement, None, None]:
     buffer: list[str] = []
     start_line = 0
     in_single_quote = False
@@ -41,8 +42,13 @@ def stream_sql_statements(lines: Iterable[str]) -> Generator[RawStatement, None,
         buffer.append(text)
 
     for line_number, line in enumerate(lines, start=1):
+        if check:
+            check()
         if copy_mode:
-            append_text(line, line_number)
+            if payload:
+                payload.write(line)
+            else:
+                append_text(line, line_number)
             if line.rstrip("\r\n") == r"\.":
                 yield RawStatement("".join(buffer), is_copy_data=True, line_start=start_line, line_end=line_number)
                 buffer = []
@@ -115,7 +121,10 @@ def stream_sql_statements(lines: Iterable[str]) -> Generator[RawStatement, None,
             elif char == ";" and not in_single_quote and not in_double_quote and dollar_tag is None and block_comment_depth == 0:
                 append_text(char, line_number)
                 text = "".join(buffer)
-                if COPY_START_RE.match(text.strip()):
+                if COPY_START_RE.match(LINE_COMMENT_ONLY_RE.sub("", text).strip()):
+                    if payload:
+                        payload.seek(0)
+                        payload.truncate()
                     copy_mode = True
                 else:
                     yield RawStatement(text, line_start=start_line, line_end=line_number)
@@ -125,6 +134,8 @@ def stream_sql_statements(lines: Iterable[str]) -> Generator[RawStatement, None,
                 append_text(char, line_number)
             i += 1
 
+    if copy_mode:
+        raise ValueError("Unterminated COPY data")
     if buffer:
         text = "".join(buffer)
         if _has_sql_text(text):

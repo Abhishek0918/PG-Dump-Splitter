@@ -1,5 +1,7 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { CloudUpload, FileCode2, ArrowRight } from "lucide-react";
+import { sampleFile } from "../components/Sample";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api, getAuthToken } from "../api";
 import { useAppAuth, useWorkspace, useToast } from "../contexts/AppContext";
 import { TreeView } from "../components/TreeView";
@@ -13,7 +15,7 @@ import { RestorePlanner } from "../components/RestorePlanner";
 import { HealthAuditPanel } from "../components/HealthAuditPanel";
 import { DetailsCard } from "../components/DetailsCard";
 import { Metric } from "../components/Metric";
-import { downloadAuthorized, emptyUploadJob, filterTree } from "../helpers";
+import { downloadAuthorized, filterTree } from "../helpers";
 import type { DumpObject, JobEvent, JobResponse } from "../types";
 import {
   formatBytes,
@@ -41,6 +43,7 @@ const tabs = Object.entries(viewLabels) as Array<[View, string]>;
 
 export default function SplitterPage() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAppAuth();
   const {
     jobs,
@@ -54,14 +57,25 @@ export default function SplitterPage() {
     visualization,
     schemaIntelligence,
     restorePlan,
-    auditReport
+    auditReport, workspaceError
   } = useWorkspace();
 
   const toast = useToast();
   const [isDragging, setIsDragging] = useState(false);
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null);
   const [activeView, setActiveView] = useState<View>(() => new URLSearchParams(window.location.search).get("view") === "health" ? "health" : "overview");
-  const [inputMode, setInputMode] = useState<InputMode>("path");
+  const [inputMode, setInputMode] = useState<InputMode>("upload");
+  const [cap, setCap] = useState({path_jobs:false, max_upload_bytes:0, retention_hours:0});
+  const paths = cap.path_jobs;
+  const [upload, setUpload] = useState<number | null>(null);
+  const pending = useRef<XMLHttpRequest | null>(null);
+  const current = useRef("");
+  const selection = useRef(0);
+  const [offline, setOffline] = useState(false);
+  const [showUpload, setShowUpload] = useState(location.search.includes("new=1") || location.search.includes("sample="));
+  useEffect(() => {
+    void api.capabilities().then(setCap).catch(() => setMessage("Upload limits unavailable. Refresh to reconnect."));
+  }, []);
   const [dumpPath, setDumpPath] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -86,9 +100,31 @@ export default function SplitterPage() {
 
   const completed = activeJob?.status === "completed";
   const activeJobId = activeJob?.job_id || "";
+  current.current = activeJobId;
+  useEffect(() => {
+    selection.current++;
+    setSelectedObject(null);
+    setEvents([]);
+    setSelectedSql("");
+    setSqlSearch("");
+    setGlobalSearch("");
+    setObjectFilter("");
+    setSearchResults([]);
+    setSamples([]);
+    setInspectorOpen(false);
+    setRestoreMode("full");
+    setRestoreSchema("");
+    setOffline(false);
+    setBusy(false);
+  }, [activeJobId]);
+  useEffect(() => {selection.current++;setSelectedRestoreSql("");}, [activeJobId, restoreMode, restoreSchema]);
+  useEffect(() => () => pending.current?.abort(), []);
 
   useEffect(() => {
-    if (new URLSearchParams(location.search).get("view") === "health") setActiveView("health");
+    const params = new URLSearchParams(location.search);
+    const view = params.get("view") as View;
+    setActiveView(tabs.some(([key]) => key === view) ? view : "overview");
+    if (params.get("sample") === "bookshop") setSelectedUploadFile(sampleFile());
   }, [location.search]);
 
   useEffect(() => {
@@ -114,8 +150,14 @@ export default function SplitterPage() {
 
   useEffect(() => {
     if (!activeJobId || !["queued", "running"].includes(String(activeJob?.status))) return;
-    const timer = window.setInterval(() => void refreshActiveJob(activeJobId), 1000);
-    return () => window.clearInterval(timer);
+    let stopped = false;
+    let timer: number;
+    const poll = async () => {
+      await refreshActiveJob(activeJobId);
+      if (!stopped) timer = window.setTimeout(poll, 1200);
+    };
+    timer = window.setTimeout(poll, 500);
+    return () => { stopped = true; window.clearTimeout(timer); };
   }, [activeJobId, activeJob?.status]);
 
   useEffect(() => {
@@ -123,15 +165,16 @@ export default function SplitterPage() {
       setSearchResults([]);
       return;
     }
+    let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
         const payload = await api.search(activeJobId, globalSearch.trim());
-        setSearchResults(payload.items || []);
+        if (!cancelled) setSearchResults(payload.items || []);
       } catch (error) {
         setMessage(error instanceof Error ? error.message : String(error));
       }
     }, 240);
-    return () => window.clearTimeout(timer);
+    return () => {cancelled = true;window.clearTimeout(timer);};
   }, [activeJobId, completed, globalSearch]);
 
   const throughput = useMemo(() => {
@@ -205,28 +248,31 @@ export default function SplitterPage() {
   async function refreshActiveJob(jobId: string) {
     try {
       const job = await api.job(jobId);
+      if (current.current !== jobId) return;
+      setOffline(false);
       updateJobWithSamples(job);
-      await loadEvents(jobId);
+      void loadEvents(jobId);
       if (job.status === "completed") {
         setBusy(false);
         await openJob(jobId);
         await refreshJobs(false);
       }
-      if (job.status === "failed") {
+      if (job.status === "failed" || job.status === "cancelled") {
+        void refreshJobs(false);
         setBusy(false);
         setMessage(job.message || "Processing failed.");
       }
     } catch (error) {
-      setBusy(false);
-      setMessage(error instanceof Error ? error.message : String(error));
+      if (current.current === jobId) setOffline(true);
     }
   }
 
   async function loadEvents(jobId: string) {
     try {
-      setEvents(await api.events(jobId));
+      const next = await api.events(jobId);
+      if (current.current === jobId) setEvents(next);
     } catch {
-      setEvents([]);
+      if (current.current === jobId) setEvents([]);
     }
   }
 
@@ -241,7 +287,9 @@ export default function SplitterPage() {
     try {
       const job = await api.submitPath(dumpPath.trim());
       updateJobWithSamples(job);
-      toast.success("Job started from path.");
+      setShowUpload(false);
+      navigate("/splitter", {replace:true});
+      if (job.status === "completed") void openJob(job.job_id);
       await refreshJobs(false);
     } catch (error) {
       setBusy(false);
@@ -252,10 +300,14 @@ export default function SplitterPage() {
   }
 
   const executeUpload = useCallback((file: File) => {
-    if (!file.name.toLowerCase().endsWith(".sql")) {
-      toast.warning("Please upload a .sql PostgreSQL dump file.");
-      return;
+    if (pending.current) return;
+    if (!file.name.toLowerCase().endsWith(".sql") || !file.size) {
+      return setMessage("Choose a non-empty plain-text .sql dump.");
     }
+    if (cap.max_upload_bytes && file.size > cap.max_upload_bytes) {
+      return setMessage("This file exceeds the " + formatBytes(cap.max_upload_bytes) + " limit. Use the local CLI for larger dumps.");
+    }
+    setUpload(0);
     setBusy(true);
     setMessage("");
     const formData = new FormData();
@@ -266,40 +318,42 @@ export default function SplitterPage() {
     if (token) request.setRequestHeader("Authorization", `Bearer ${token}`);
     request.upload.onprogress = (progress) => {
       if (!progress.lengthComputable) return;
-      setActiveJob({
-        ...(activeJob || emptyUploadJob(file.name)),
-        status: "running",
-        stage: "uploading",
-        current_step: `Uploaded ${formatBytes(progress.loaded)} of ${formatBytes(progress.total)}`,
-        progress_percent: Math.min(20, (progress.loaded / progress.total) * 20),
-        processed_bytes: progress.loaded,
-        file_size_bytes: progress.total
-      });
+      setUpload(Math.round(100 * progress.loaded / progress.total));
     };
+    pending.current = request;
+    request.timeout = 300000;
+    request.onloadend = () => { pending.current = null; setUpload(null); setBusy(false); };
+    request.onabort = () => setMessage("Upload stopped. You can try again.");
+    request.ontimeout = () => setMessage("Upload timed out. Check job history before trying again.");
     request.onload = () => {
       try {
+        if (request.status === 413) throw new Error("File exceeds the upload limit. Choose a smaller dump.");
+        if (request.status === 503) throw new Error("The queue is full or disk space is low. Try again shortly.");
+        if (request.status === 401) throw new Error("Session expired. Sign in again to retry.");
         const payload = JSON.parse(request.responseText || "{}") as JobResponse;
         if (request.status < 200 || request.status >= 300) {
           throw new Error(String((payload as unknown as { detail?: string }).detail || request.statusText));
         }
         updateJobWithSamples(payload);
         setSelectedUploadFile(null);
-        toast.success(`Upload started for "${file.name}"`);
+        setShowUpload(false);
+        setActiveView("overview");
+        if (payload.status === "completed") void openJob(payload.job_id);
+        navigate("/splitter", { replace: true });
         void refreshJobs(false);
       } catch (error) {
         setBusy(false);
         const errMsg = error instanceof Error ? error.message : String(error);
         setMessage(errMsg);
-        toast.error(errMsg);
+        // The inline message remains available until the next attempt.
       }
     };
     request.onerror = () => {
       setBusy(false);
-      setMessage("Upload failed.");
-      toast.error("Upload failed.");
+      setMessage("Upload failed. Check your connection, then try again.");
     };
     request.send(formData);
-  }, [activeJob, refreshJobs, toast, updateJobWithSamples]);
+  }, [cap, refreshJobs, toast, updateJobWithSamples, openJob]);
 
   function submitUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -325,12 +379,14 @@ export default function SplitterPage() {
   async function selectObject(objectId?: string) {
     if (!activeJobId || !objectId) return;
     try {
+      const sequence = ++selection.current;
       const object = await api.object(activeJobId, objectId);
       const source = await api.source(activeJobId, objectId);
+      if (sequence !== selection.current || current.current !== activeJobId) return;
       setSelectedObject(object);
       setSelectedSql(source.sql || "");
       setActiveView("sql");
-      if (!focusMode) setInspectorOpen(true);
+      setInspectorOpen(false);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
     }
@@ -339,14 +395,15 @@ export default function SplitterPage() {
   async function previewRestoreScript() {
     if (!activeJobId || !selectedRestoreScript) return;
     try {
+      const seq = ++selection.current;
       const payload = await api.restoreScript(activeJobId, selectedRestoreScript.mode, selectedRestoreScript.schema);
-      setSelectedRestoreSql(payload.sql || "");
+      if (current.current === activeJobId && selection.current === seq) setSelectedRestoreSql(payload.sql || "");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
     }
   }
 
-  const progress = Math.max(0, Math.min(Number(activeJob?.progress_percent) || 0, 100));
+  const progress = upload ?? Math.max(0, Math.min(Number(activeJob?.progress_percent) || 0, 100));
   const breadcrumb = [
     "Workspace",
     activeJob ? prettyJobName(activeJob) : null,
@@ -369,19 +426,20 @@ export default function SplitterPage() {
               <small>{activeJob?.current_step || "Choose a dump source to begin."}</small>
             </div>
           </div>
-          <div className="job-search">
+          <div className="job-search" onKeyDown={event=>{if(event.key==="Enter") setActiveView("overview")}}>
             <input
               value={globalSearch}
               onChange={(event) => setGlobalSearch(event.target.value)}
-              placeholder="Search objects, paths, schemas..."
+              aria-label="Search all objects" placeholder="Search objects, paths, schemas..."
             />
             <button className="tool-button" onClick={() => setActiveView("overview")}>Search</button>
           </div>
-          <div className="job-progress">
+          <div className="job-progress" role="progressbar" aria-label={upload !== null ? "Uploading" : "Processing"} aria-valuenow={Math.round(progress)}>
             <div className="progress-track"><div className="progress-bar" style={{ width: `${progress}%` }} /></div>
             <strong>{Math.round(progress)}%</strong>
           </div>
           <div className="job-actions">
+            <button className="tool-button" onClick={() => {setShowUpload(true); setActiveView("overview");setGlobalSearch("");}}>New split</button>
             <button
               className={`tool-button ${focusMode ? "active" : ""}`}
               onClick={() => setFocusMode((value) => !value)}
@@ -447,10 +505,10 @@ export default function SplitterPage() {
         )}
 
         <section className="main-pane">
-          <nav className="workbench-tabs">
+          <nav className="workbench-tabs" aria-label="Analysis views">
             {tabs.map(([view, label]) => (
               <button
-                key={view}
+                key={view} aria-current={activeView===view ? "page" : undefined} disabled={!completed && view !== "overview"}
                 className={`workbench-tab ${activeView === view ? "active" : ""}`}
                 onClick={() => setActiveView(view)}
               >
@@ -466,18 +524,38 @@ export default function SplitterPage() {
               </span>
             ))}
           </div>
-          {message && <section className="message visible">{message}</section>}
+          {offline && <div role="status" className="notice">Connection interrupted. Retrying automatically…</div>}
+          {upload !== null && <div role="status" className="notice">Uploading {selectedUploadFile?.name} · {upload}% <button className="tool-button" onClick={()=>pending.current?.abort()}>Stop upload</button></div>}
+          {activeJob && upload === null && ["running", "queued", "failed", "cancelled"].includes(activeJob.status) && (
+            <button type="button" onClick={async () => {
+              try {
+                const action = ["failed", "cancelled"].includes(activeJob.status) ? "retry" : "cancel";
+                const job = await api.control(activeJobId, action);
+                updateJobWithSamples(job);
+                setBusy(["queued", "running"].includes(job.status));
+                setMessage(job.status === "cancelled" ? "Cancelled" : action === "cancel" ? "Cancellation requested" : "Retry started");
+                await refreshJobs(false);
+              } catch (error) {
+                setMessage(String(error));
+              }
+            }}>{["failed", "cancelled"].includes(activeJob.status) ? "Retry job" : "Cancel job"}</button>
+          )}
+          {message && <section role="status" className="notice">{message}<button className="tool-button" onClick={()=>setMessage("")}>Dismiss</button></section>}
 
           {activeView === "overview" && (
             <section className="workbench-view active">
-              <section className="quick-start-card">
+              {(!activeJob || showUpload || ["failed","cancelled"].includes(activeJob.status)) && <section className="quick-start-card">
+
                 <div className="quick-start-copy">
                   <span className="eyebrow">New split</span>
                   <h2>Process a PostgreSQL dump</h2>
-                  <p>Choose a local path or upload a SQL file. Progress, logs, output files, restore scripts, and previews appear in this workspace.</p>
+                  <p>Choose a UTF-8 plain SQL dump{cap.max_upload_bytes > 0 && ` up to ${formatBytes(cap.max_upload_bytes)}`}. {cap.retention_hours > 0 && `Files expire ${cap.retention_hours} hours after the job ends.`}</p>
+                  <details><summary>How to create a dump</summary><code>pg_dump --format=plain --no-owner mydb &gt; mydb.sql</code><p>Custom archives and compressed files need conversion before upload.</p></details>
+                  <button type="button" className="tool-button" disabled={busy} onClick={() => {setInputMode("upload");setSelectedUploadFile(sampleFile());setMessage("")}}>Load bookshop sample</button>
+                  <p className="sample-description">{selectedUploadFile?.name === "bookshop.sql" && "Synthetic example · 3 tables, 2 relationships and a missing primary key."}</p>
                 </div>
                 <div className="quick-start-controls">
-                  <div className="segmented">
+                  {paths && <div className="segmented">
                     <button
                       className={`segment ${inputMode === "path" ? "active" : ""}`}
                       onClick={() => setInputMode("path")}
@@ -490,7 +568,7 @@ export default function SplitterPage() {
                     >
                       Upload file
                     </button>
-                  </div>
+                  </div>}
                   {inputMode === "path" ? (
                     <form className="input-form active" onSubmit={submitPath}>
                       <label>SQL dump path</label>
@@ -518,7 +596,8 @@ export default function SplitterPage() {
                           e.preventDefault();
                           setIsDragging(false);
                           const file = e.dataTransfer.files?.[0];
-                          if (file) {
+                          if (file && !busy) {
+                            setMessage("");
                             if (!file.name.toLowerCase().endsWith(".sql")) {
                               toast.warning("Please drop a .sql PostgreSQL dump file.");
                               return;
@@ -528,20 +607,21 @@ export default function SplitterPage() {
                         }}
                       >
                         <input
-                          id="file-drop-input"
+                          aria-label="SQL dump file" id="file-drop-input"
                           name="dump-file"
                           type="file"
                           accept=".sql"
                           disabled={busy}
-                          style={{ display: "none" }}
+                          className="visually-hidden"
                           onChange={(e) => {
                             const file = e.target.files?.[0];
-                            if (file) setSelectedUploadFile(file);
+                            if (file) {setSelectedUploadFile(file);setMessage("");}
+                            e.target.value = "";
                           }}
                         />
                         {selectedUploadFile ? (
                           <div className="drop-file-card">
-                            <span className="drop-file-icon">??</span>
+                            <span className="drop-file-icon"><FileCode2/></span>
                             <div className="drop-file-info">
                               <span className="drop-file-name">{selectedUploadFile.name}</span>
                               <span className="drop-file-size">{formatBytes(selectedUploadFile.size)}</span>
@@ -560,7 +640,7 @@ export default function SplitterPage() {
                           </div>
                         ) : (
                           <label htmlFor="file-drop-input" className="drop-label">
-                            <span className="drop-icon">??</span>
+                            <span className="drop-icon"><CloudUpload size={32}/></span>
                             <span className="drop-text-primary">Drag &amp; drop your PostgreSQL dump file here</span>
                             <span className="drop-text-secondary">or click to browse (.sql files)</span>
                           </label>
@@ -569,22 +649,32 @@ export default function SplitterPage() {
                     </form>
                   )}
                 </div>
-              </section>
+              </section>}
+              {completed && !showUpload && <section className="next-steps">
+                <div><span className="eyebrow">Split complete</span><h2>{prettyJobName(activeJob)}</h2>
+                <p>{activeJob?.object_count} {activeJob?.object_count===1?"object":"objects"} · {formatBytes(activeJob?.file_size_bytes)} · {formatDuration(activeJob?.duration_seconds)}</p></div>
+                <div className="action-line">
+                  <button className="tool-button" onClick={()=>setActiveView("erd")}>Explore tables <ArrowRight size={14}/></button>
+                  <button className="tool-button" onClick={()=>setActiveView("health")}>Review findings {auditReport?.summary.total_issues ?? ""}</button>
+                  <button className="tool-button" onClick={()=>setActiveView("restore")}>Plan restore</button>
+                </div>
+              </section>}
+              {activeJob?.status === "failed" && <div role="alert" className="notice">{activeJob.message} Check the file encoding and COPY terminators, then upload a corrected dump or retry.</div>}
 
               {globalSearch.trim() && (
                 <SearchResults query={globalSearch} items={searchResults} onSelect={selectObject} />
               )}
 
-              <div className="overview-grid">
+              {activeJob && !completed && <div className="overview-grid">
                 <Metric label="Objects" value={formatCount(activeJob?.object_count || activeJob?.objects_processed)} />
                 <Metric label="Processed" value={`${formatBytes(activeJob?.processed_bytes)} / ${formatBytes(activeJob?.file_size_bytes)}`} />
                 <Metric label="Read Speed" value={throughput ? `${formatBytes(throughput)}/s` : "-"} />
                 <Metric label="ETA" value={eta ? formatDuration(eta) : "-"} />
                 <Metric label="Memory" value={activeJob?.memory_bytes ? formatBytes(activeJob.memory_bytes) : "Unavailable"} />
                 <Metric label="Events" value={formatCount(activeJob?.events_count)} />
-              </div>
+              </div>}
 
-              <SchemaIntelligencePanel intelligence={schemaIntelligence} />
+              {completed && !showUpload && <SchemaIntelligencePanel intelligence={schemaIntelligence} />}
 
               <JobHistory
                 jobs={sortedJobs}
@@ -594,7 +684,7 @@ export default function SplitterPage() {
                   setCompactJobs(next);
                   localStorage.setItem("pgsplit.compactJobs", next ? "1" : "0");
                 }}
-                onOpen={(jobId) => void openJob(jobId)}
+                onOpen={(jobId) => {setShowUpload(false);setMessage("");void openJob(jobId);}}
                 onDelete={handleDeleteJob}
                 activeId={activeJobId}
                 filters={{ jobFilter, statusFilter, jobSort, setJobFilter, setStatusFilter, setJobSort }}
@@ -615,19 +705,19 @@ export default function SplitterPage() {
 
           {activeView === "erd" && (
             <section className="workbench-view active">
-              <ErdView visualization={visualization} filter={objectFilter} />
+              <ErdView key={activeJobId} onSelect={selectObject} visualization={visualization} filter={objectFilter} />
             </section>
           )}
 
           {activeView === "dependency" && (
             <section className="workbench-view active">
-              <DependencyView visualization={visualization} filter={objectFilter} />
+              <DependencyView key={activeJobId} onSelect={selectObject} visualization={visualization} filter={objectFilter} />
             </section>
           )}
 
           {activeView === "health" && (
             <section className="workbench-view active">
-              <HealthAuditPanel report={auditReport} loading={completed && !auditReport} />
+              <HealthAuditPanel key={activeJobId} report={auditReport} onSelect={selectObject} loading={completed && !auditReport && !workspaceError} />
             </section>
           )}
 
@@ -644,6 +734,11 @@ export default function SplitterPage() {
 
           {activeView === "restore" && (
             <section className="workbench-view active">
+              <details className="restore-guide"><summary>Before restoring</summary>
+                <p>Review warnings, check required extensions and use an empty test database first. Extract the entire ZIP and keep the folder structure intact.</p>
+                <code>psql -X -v ON_ERROR_STOP=1 -d test_db -f {selectedRestoreScript?.path}</code>
+                <p>Verify row counts, constraints and sequence values before using the restored database. Only run trusted scripts.</p>
+              </details>
               <RestorePlanner
                 plan={restorePlan}
                 jobId={activeJobId}

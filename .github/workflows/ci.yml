@@ -20,5 +20,33 @@ jobs:
       - run: pip install -e .
       - run: python -m pytest -q
       - run: python -m compileall backend tests
-      - run: npm --prefix frontend install
+      - run: npm --prefix frontend ci
       - run: npm --prefix frontend run build
+      - name: Install Chromium for UI checks
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium --only-shell
+      - name: Restore synthetic data into disposable PostgreSQL
+        run: |
+          docker run -d --name pgcheck -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for i in {1..60}; do
+            docker exec pgcheck pg_isready -h 127.0.0.1 -U postgres && break
+            sleep 1
+          done
+          python -m pgsplit split tests/fixtures/restore.sql -o var/check
+          docker cp var/check pgcheck:/check
+          for script in combined_restore.sql restore/full_restore.sql; do
+            docker exec pgcheck createdb -U postgres verify
+            docker exec pgcheck psql -X -U postgres -d verify -v ON_ERROR_STOP=1 -f "/check/$script"
+            result=$(docker exec pgcheck psql -XAt -U postgres -d verify -c "SELECT demo.increment(o.id), i.label, nextval('demo.counter'), (SELECT count(*) FROM demo.labels) FROM demo.orders o JOIN demo.items i ON o.item=i.id")
+            test "$result" = '11|banana|42|2'
+            docker exec pgcheck dropdb -U postgres verify
+          done
+      - name: Verify packaged application and volume persistence
+        run: |
+          docker compose config --quiet
+          export PGSPLIT_TEST_PROJECT="pgsplit-test-$(python -c 'import uuid; print(uuid.uuid4().hex)')"
+          export COMPOSE_PROJECT_NAME="$PGSPLIT_TEST_PROJECT"
+          trap 'docker compose logs; docker compose down --volumes' EXIT
+          docker compose up --build -d --wait --wait-timeout 90
+          python scripts/smoke.py
+          npm --prefix frontend run test:e2e

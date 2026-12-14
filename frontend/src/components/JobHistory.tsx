@@ -1,3 +1,4 @@
+import { Trash2 } from "lucide-react";
 import type { JobResponse } from "../types";
 import { formatBytes, formatDate, formatDuration, prettyJobName } from "../utils";
 
@@ -36,17 +37,18 @@ export function JobHistory({
           placeholder="Search jobs..."
         />
         <select
-          value={filters.statusFilter}
+          aria-label="Filter jobs" value={filters.statusFilter}
           onChange={(event) => filters.setStatusFilter(event.target.value)}
         >
           <option value="all">All Statuses</option>
           <option value="completed">Completed</option>
           <option value="running">Running</option>
           <option value="failed">Failed</option>
+          <option value="cancelled">Cancelled</option>
           <option value="queued">Queued</option>
         </select>
         <select
-          value={filters.jobSort}
+          aria-label="Sort jobs" value={filters.jobSort}
           onChange={(event) => filters.setJobSort(event.target.value)}
         >
           <option value="created-desc">Newest First</option>
@@ -80,7 +82,7 @@ export function JobHistory({
                 </button>
                 <span className={`status-pill ${job.status}`}>{job.status}</span>
                 <span className="job-meta">{formatDuration(job.duration_seconds)}</span>
-                {onDelete && (
+                {onDelete && !["running","queued"].includes(job.status) && (
                   <button
                     className="job-delete-btn"
                     title={`Delete job: ${name}`}
@@ -91,7 +93,7 @@ export function JobHistory({
                     }}
                     type="button"
                   >
-                    ??
+                    <Trash2 size={16}/>
                   </button>
                 )}
               </div>

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
+import asyncio
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
@@ -14,18 +17,64 @@ from pgsplit.storage import UserRecord
 
 
 def _as_job_response(job) -> JobResponse:
-    return JobResponse(**job.to_dict())
+    data = job.to_dict()
+    if "PGSPLIT_DIST" in os.environ:
+        data.update(source_path="", output_dir=None, archive_path=None)
+    return JobResponse(**data)
 
 
 def create_api(config: SplitterConfig | None = None) -> FastAPI:
     cfg = config or SplitterConfig()
     service = SplitterService(cfg)
-    app = FastAPI(title="PGSplit Enterprise", version="2.2.0")
+
+    @asynccontextmanager
+    async def lifespan(app):
+        async def sweep():
+            while True:
+                await asyncio.sleep(300)
+                await asyncio.to_thread(service.cleanup_expired)
+
+        task = asyncio.create_task(sweep())
+        try:
+            yield
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            for event in list(service.runner.active.values()):
+                event.set()
+            await asyncio.to_thread(service.executor.shutdown)
+
+    app = FastAPI(lifespan=lifespan, title="PGSplit Enterprise", version="2.2.0")
     app.include_router(create_auth_router(service.store))
     auth_dep = current_user(service.store)
 
     repo_root = Path(__file__).resolve().parents[3]
-    react_dist_dir = repo_root / "frontend" / "dist"
+    react_dist_dir = Path(os.environ.get("PGSPLIT_DIST", repo_root / "frontend" / "dist"))
+    if "PGSPLIT_DIST" in os.environ:
+        if cfg.allow_path_jobs or cfg.max_upload_bytes <= 0:
+            raise RuntimeError("Hosted mode requires uploads only and a positive upload limit")
+        if not (react_dist_dir / "index.html").is_file() or not (react_dist_dir / "assets").is_dir():
+            raise RuntimeError("Missing frontend build")
+
+    @app.exception_handler(BlockingIOError)
+    async def unavailable(request, exc):
+        return PlainTextResponse("Service busy. Retry later.", status_code=503, headers={"Retry-After": "30"})
+
+    @app.middleware("http")
+    async def limit_upload(request, call_next):
+        if request.url.path.rstrip("/") == "/api/jobs/upload" and request.method == "POST" and not cfg.allow_path_jobs:
+            size = request.headers.get("content-length", "")
+            if not size.isdecimal() or len(size) > 18:
+                return PlainTextResponse("Content-Length required", status_code=411)
+            if int(size) > cfg.max_upload_bytes + 65536:
+                return PlainTextResponse("Upload too large", status_code=413)
+        return await call_next(request)
+
+    @app.get("/api/capabilities")
+    def capabilities():
+        return {"path_jobs": cfg.allow_path_jobs, "max_upload_bytes": cfg.max_upload_bytes,
+                "retention_hours": cfg.extras.get("retention_hours", 0)}
+
     react_assets_dir = react_dist_dir / "assets"
     if react_assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=react_assets_dir), name="assets")
@@ -252,9 +301,23 @@ def create_api(config: SplitterConfig | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.post("/api/jobs/{job_id}/{action}", response_model=JobResponse)
+    def control_job(job_id: str, action: str, user: UserRecord = Depends(auth_dep)):
+        try:
+            return _as_job_response(service.control(job_id, action, user.user_id))
+        except FileNotFoundError:
+            raise HTTPException(404, "Job or input unavailable")
+        except PermissionError:
+            raise HTTPException(403, "Input unavailable")
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+
     @app.delete("/api/jobs/{job_id}", status_code=204)
     def delete_job(job_id: str, user: UserRecord = Depends(auth_dep)) -> None:
-        deleted = service.delete_job(job_id, user_id=user.user_id)
+        try:
+            deleted = service.delete_job(job_id, user_id=user.user_id)
+        except (ValueError, OSError):
+            raise HTTPException(409, "Job still in use. Retry deletion later.")
         if not deleted:
             raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
 

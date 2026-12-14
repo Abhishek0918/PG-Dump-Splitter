@@ -1,5 +1,9 @@
 .git
 .venv
+.phase1
+.env*
+*.sql
+*.egg-info
 __pycache__
 *.pyc
 *.pyo
@@ -17,3 +21,4 @@ output
 logs
 .pytest_cache
 .pytest_tmp
+/PROJECT-GUIDE.local.md

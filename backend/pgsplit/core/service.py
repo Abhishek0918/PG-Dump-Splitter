@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from threading import Event, BoundedSemaphore
+from datetime import datetime, timezone, timedelta
 import re
 import shutil
 from concurrent.futures import ThreadPoolExecutor
@@ -23,10 +25,60 @@ class SplitterService:
         self.config.ensure_runtime_dirs()
         self.store = SQLiteStore(config.sqlite_path)
         self.restore_generator = RestoreScriptGenerator(config)
+        self.admission = BoundedSemaphore(1)
+        self.attempts = {}
         self.runner = DumpAnalysisRunner(config, self.store)
-        self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pgsplit")
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pgsplit")
+
+        # One process owns this SQLite runtime. Interrupted attempts are retryable.
+        for job_id in self.store.unfinished():
+            self.store.mark_failed(job_id, "Interrupted by restart. Retry to start a new attempt.")
+        self.cleanup_expired()
+
+    def cleanup_expired(self):
+        hours = self.config.extras.get("retention_hours", 0)
+        if hours:
+            cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+            for job_id in self.store.expired(cutoff.isoformat()):
+                try:
+                    self.delete_job(job_id)
+                except OSError:
+                    continue  # Files still in use will be retried on the next sweep.
+
+    def _schedule(self, job_id: str, path: Path):
+        with self.runner.lock:
+            self.runner.active[job_id] = Event()
+            future = self.executor.submit(self.runner.run, job_id, path)
+            self.attempts[job_id] = future
+            future.add_done_callback(lambda _: self.attempts.pop(job_id, None))
+
+    def control(self, job_id: str, action: str, user_id: str):
+        with self.runner.lock:
+            job = self.get_job(job_id, user_id)
+            if not job:
+                raise FileNotFoundError()
+            if action == "cancel" and job.status in ("queued", "running"):
+                stop = self.runner.active.get(job_id)
+                if not stop:
+                    raise ValueError("Job state changed. Refresh and try again.")
+                stop.set()
+                future = self.attempts.get(job_id)
+                if future and future.cancel():
+                    self.runner.active.pop(job_id, None)
+                    self.store.mark_failed(job_id, "Cancelled", "cancelled")
+                return self.get_job(job_id, user_id)
+            if action != "retry" or job.status not in ("failed", "cancelled"):
+                raise ValueError("Action unavailable for this job state")
+            path = Path(job.source_path)
+            if job.source_type == "path":
+                return self.submit_job_from_path(path, user_id)
+            handle = path.open("rb")
+        with handle:
+            return self.submit_job_from_upload(UploadFile(handle, filename=job.input_name), user_id)
 
     def submit_job_from_path(self, dump_path: Path, user_id: str = "__legacy__") -> JobRecord:
+        if not self.config.allow_path_jobs:
+            raise PermissionError("Path jobs disabled")
         dump_path = dump_path.expanduser().resolve()
         self._validate_path_job(dump_path)
         job_id = uuid4().hex
@@ -39,13 +91,22 @@ class SplitterService:
             file_size_bytes=dump_path.stat().st_size,
             user_id=user_id,
         )
-        self.executor.submit(self.runner.run, job_id, dump_path)
+        self._schedule(job_id, dump_path)
         job = self.store.get_job(job_id)
         if job is None:
             raise RuntimeError("Failed to create job")
         return job
 
     def submit_job_from_upload(self, upload: UploadFile, user_id: str = "__legacy__") -> JobRecord:
+        with self.admission:
+            if not self.config.allow_path_jobs:
+                if len(self.runner.active) >= 3:
+                    raise BlockingIOError("Queue full. Retry later.")
+                if shutil.disk_usage(self.config.runtime_dir).free < self.config.max_upload_bytes * 8:
+                    raise BlockingIOError("Insufficient storage. Retry later.")
+            return self._save_upload(upload, user_id)
+
+    def _save_upload(self, upload: UploadFile, user_id: str) -> JobRecord:
         job_id = uuid4().hex
         raw_name = upload.filename or f"{job_id}.sql"
         safe_name = self._clean_input_name(raw_name)
@@ -64,8 +125,11 @@ class SplitterService:
                     if self.config.max_upload_bytes > 0 and bytes_written > self.config.max_upload_bytes:
                         raise ValueError(f"Upload exceeds maximum size of {self.config.max_upload_bytes} bytes")
                     handle.write(chunk)
+            if not bytes_written:
+                raise ValueError("Empty SQL file")
         except Exception:
             target_path.unlink(missing_ok=True)
+            target_dir.rmdir()
             raise
         self.store.create_job(
             job_id=job_id,
@@ -75,7 +139,7 @@ class SplitterService:
             file_size_bytes=target_path.stat().st_size,
             user_id=user_id,
         )
-        self.executor.submit(self.runner.run, job_id, target_path)
+        self._schedule(job_id, target_path)
         job = self.store.get_job(job_id)
         if job is None:
             raise RuntimeError("Failed to create upload job")
@@ -176,7 +240,7 @@ class SplitterService:
             "schema": script.get("schema"),
             "script_name": script["script_name"],
             "path": script["path"],
-            "sql": script_path.read_text(encoding="utf-8"),
+            "sql": self._preview(script_path),
             "metadata": script,
         }
 
@@ -188,8 +252,10 @@ class SplitterService:
         restore_dir = output_dir / self.config.restore_dirname
         if not restore_dir.exists():
             self.get_restore_plan(job_id)
-        archive_base = output_dir.parent / f"{archive_stem(job.input_name if job else None)}_restore_assets"
-        return Path(shutil.make_archive(str(archive_base), "zip", root_dir=restore_dir))
+        # The scripts include files outside restore/. Reuse the complete, immutable ZIP.
+        if not job or not job.archive_path or not Path(job.archive_path).is_file():
+            raise FileNotFoundError("Archive unavailable")
+        return Path(job.archive_path)
 
     def read_object_source(self, job_id: str, object_id: str) -> dict[str, str | None]:
         output_dir = self.get_output_dir(job_id)
@@ -204,8 +270,14 @@ class SplitterService:
         return {
             "object_id": object_id,
             "path": str(obj["path"]),
-            "sql": source_path.read_text(encoding="utf-8"),
+            "sql": self._preview(source_path),
         }
+
+    @staticmethod
+    def _preview(path: Path) -> str:
+        with path.open(encoding="utf-8") as handle:
+            text = handle.read(262145)
+        return text if len(text) <= 262144 else text[:262144] + "\n-- Preview truncated"
 
     def audit_job(self, job_id: str, user_id: str | None = None) -> dict[str, Any]:
         """Run the Schema Health Audit on a completed job's objects."""
@@ -219,15 +291,19 @@ class SplitterService:
         if job.status != "completed":
             raise ValueError(f"Job {job_id} is not completed (status: {job.status})")
 
+        cache = Path(job.output_dir).parent / "audit-v2.json"
+        if cache.exists():
+            return json.loads(cache.read_text(encoding="utf-8"))
         raw_objects = self.list_objects(job_id, schema=None, object_type=None)
         objects: list[DumpObject] = []
         for obj in raw_objects:
             source = ""
             try:
-                source_data = self.get_object_source(job_id, obj["object_id"])
-                source = source_data.get("sql", "") if source_data else ""
-            except Exception:
-                pass
+                if obj["object_type"] in {"tables", "indexes", "constraints", "functions",
+                                          "views", "procedures", "materialized_views"}:
+                    source = (Path(job.output_dir) / obj["path"]).read_text(encoding="utf-8")
+            except (OSError, UnicodeError) as exc:
+                raise ValueError("Audit incomplete: object source unavailable") from exc
 
             objects.append(
                 DumpObject(
@@ -243,11 +319,28 @@ class SplitterService:
 
         engine = SchemaHealthAuditEngine()
         report = engine.audit(objects, job_id=job_id)
-        return report.to_dict()
+        result = report.to_dict()
+        temporary = cache.with_suffix(f".{uuid4().hex}.tmp")
+        temporary.write_text(json.dumps(result), encoding="utf-8")
+        temporary.replace(cache)
+        return result
 
     def delete_job(self, job_id: str, user_id: str | None = None) -> bool:
         """Delete a job record and its events/objects. Returns True if deleted."""
-        return self.store.delete_job(job_id, user_id=user_id)
+        with self.runner.lock:
+            job = self.get_job(job_id, user_id)
+            if not job or not re.fullmatch(r"[A-Za-z0-9_-]+", job_id):
+                return False
+            if job.status in ("queued", "running"):
+                raise ValueError("Cancel the job before deleting it")
+            roots = [self.config.jobs_dir]
+            if job.source_type == "upload":
+                roots.append(self.config.uploads_dir)
+            for root in roots:
+                directory = root / job_id
+                if directory.exists() and directory.resolve().parent == root.resolve():
+                    shutil.rmtree(directory)
+            return self.store.delete_job(job_id, user_id=user_id)
 
     def diff_jobs(
         self, base_job_id: str, target_job_id: str, user_id: str | None = None

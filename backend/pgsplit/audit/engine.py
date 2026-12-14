@@ -181,14 +181,17 @@ class SchemaHealthAuditEngine:
                         title=f"Table '{table_display}' has no Primary Key",
                         description=(
                             f"Table '{table_display}' lacks a declared primary key. "
-                            "Tables without primary keys cannot support PostgreSQL logical replication, "
-                            "risk unintentional duplicate rows, and degrade ORM lookup performance."
+                            "A primary key gives each row a stable identity for updates and references."
                         ),
                         object_id=t.object_id,
                         object_name=t.name,
                         object_type="table",
                         schema=t.schema,
-                        remediation=f"ALTER TABLE {table_display} ADD PRIMARY KEY (id);",
+                        remediation=(
+                            f"Check {table_display} for a stable column or combination of columns. "
+                            "Verify uniqueness and remove nulls before adding a primary key. "
+                            "If no suitable key exists, consider a generated identity column."
+                        ),
                     )
                 )
 

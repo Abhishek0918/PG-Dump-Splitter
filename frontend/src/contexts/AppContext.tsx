@@ -56,6 +56,7 @@ interface WorkspaceContextValue {
   jobs: JobResponse[];
   activeJob: JobResponse | null;
   setActiveJob: (job: JobResponse | null) => void;
+  workspaceError: string;
   refreshJobs: (openFirst?: boolean) => Promise<void>;
   openJob: (jobId: string) => Promise<void>;
   deleteJob: (jobId: string) => Promise<boolean>;
@@ -102,7 +103,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   // Workspace
   const [jobs, setJobs] = useState<JobResponse[]>([]);
-  const [activeJob, setActiveJob] = useState<JobResponse | null>(null);
+  const [workspaceError, setWorkspaceError] = useState("");
+  const [activeJob, assignJob] = useState<JobResponse | null>(null);
   const [navigatorTree, setNavigatorTree] = useState<TreeNode | undefined>();
   const [outputTree, setOutputTree] = useState<TreeNode | undefined>();
   const [visualization, setVisualization] = useState<VisualizationPayload | null>(null);
@@ -120,6 +122,14 @@ export function AppProviders({ children }: { children: ReactNode }) {
     setAuditReport(null);
   }, []);
 
+  const setActiveJob = useCallback((job: JobResponse | null) => {
+    if (activeArtifactJobRef.current !== job?.job_id) {
+      activeArtifactJobRef.current = job?.job_id || null;
+      clearArtifacts();
+    }
+    assignJob(job);
+  }, [clearArtifacts]);
+
   const loadArtifacts = useCallback(async (jobId: string) => {
     const [treeResult, vizResult, intelligenceResult, restoreResult, auditResult] = await Promise.allSettled([
       api.tree(jobId),
@@ -129,6 +139,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
       api.audit(jobId),
     ]);
     if (activeArtifactJobRef.current !== jobId) return;
+    const missing = [treeResult, vizResult, intelligenceResult, restoreResult, auditResult]
+      .map((result, i) => result.status === "rejected" ? ["files", "diagrams", "schema", "restore plan", "health report"][i] : "")
+      .filter(Boolean);
+    setWorkspaceError(missing.length ? "Could not load " + missing.join(", ") + "." : "");
     if (treeResult.status === "fulfilled") {
       setNavigatorTree(treeResult.value.manifest?.navigator);
       setOutputTree(treeResult.value.tree);
@@ -142,7 +156,17 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const openJob = useCallback(async (jobId: string) => {
     activeArtifactJobRef.current = jobId;
     clearArtifacts();
-    const job = await api.job(jobId);
+    setWorkspaceError("");
+    let job;
+    try {
+      job = await api.job(jobId);
+    } catch {
+      if (activeArtifactJobRef.current === jobId) {
+        assignJob(null);
+        setWorkspaceError("Could not open this job. It may have expired.");
+      }
+      return;
+    }
     if (activeArtifactJobRef.current !== jobId) return;
     setActiveJob(job);
     if (job.status === "completed") await loadArtifacts(jobId);
@@ -167,17 +191,23 @@ export function AppProviders({ children }: { children: ReactNode }) {
     try {
       const payload = await api.jobs();
       setJobs(payload);
+      setWorkspaceError(old => old.startsWith("Could not refresh") ? "" : old);
       if (openFirst && payload.length && !activeJob) {
         await openJob(payload[0].job_id);
       }
     } catch {
-      // Silently ignore - pages handle their own error display
+      setWorkspaceError("Could not refresh job history. Check your connection.");
     }
   }, [activeJob, openJob]);
 
   // Auto-fetch jobs when user becomes available
   useEffect(() => {
-    if (!auth.user) return;
+    if (!auth.user) {
+      setJobs([]);
+      setActiveJob(null);
+      setWorkspaceError("");
+      return;
+    }
     void refreshJobs(true);
   }, [auth.user]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -187,6 +217,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <ThemeContext.Provider value={{ theme, setTheme }}>
           <WorkspaceContext.Provider
             value={{
+              workspaceError,
               jobs,
               activeJob,
               setActiveJob,

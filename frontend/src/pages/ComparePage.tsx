@@ -323,7 +323,7 @@ export default function ComparePage() {
         <div className="picker-group">
           <label>Base (before)</label>
           <select
-            value={baseId}
+            aria-label="Base job" value={baseId}
             onChange={(e) => {
               setBaseId(e.target.value);
               setResult(null);
@@ -355,7 +355,7 @@ export default function ComparePage() {
         <div className="picker-group">
           <label>Target (after)</label>
           <select
-            value={targetId}
+            aria-label="Target job" value={targetId}
             onChange={(e) => {
               setTargetId(e.target.value);
               setResult(null);
@@ -374,7 +374,7 @@ export default function ComparePage() {
         <button
           className="tool-button primary"
           onClick={() => void runDiff()}
-          disabled={!baseId || !targetId || loading}
+          disabled={!baseId || !targetId || baseId === targetId || loading}
           type="button"
         >
           {loading ? "Comparing..." : "Compare"}
@@ -390,6 +390,7 @@ export default function ComparePage() {
         </div>
       )}
 
+      {baseId && baseId===targetId && <p role="status">Select two different jobs.</p>}
       {error && <div className="diff-error">{error}</div>}
       {loading && <div className="diff-loading">Analyzing schemas...</div>}
 

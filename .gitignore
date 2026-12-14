@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 *.pyo
 *.zip
+.phase1/
+*.egg-info/
 *.db
 *.tsbuildinfo
 *.egg-info/
@@ -25,3 +27,4 @@ frontend/vite.config.d.ts
 
 sample_v2.sql
 sample_dump.sql
+/PROJECT-GUIDE.local.md

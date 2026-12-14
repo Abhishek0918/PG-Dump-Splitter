@@ -111,9 +111,18 @@ def test_delete_job_api_endpoint(tmp_path) -> None:
     # Bob cannot delete Alice's job -> 404
     assert client.delete(f"/api/jobs/{job_id}", headers={"Authorization": f"Bearer {token2}"}).status_code == 404
 
+    # A real worker runs concurrently. Delete only after it has finished.
+    import time
+    for _ in range(250):
+        state = client.get(f"/api/jobs/{job_id}", headers={"Authorization": f"Bearer {token1}"}).json()
+        if state["status"] == "completed":
+            break
+        time.sleep(0.02)
+    assert state["status"] == "completed"
     # Alice deletes her own job -> 204
     del_res = client.delete(f"/api/jobs/{job_id}", headers={"Authorization": f"Bearer {token1}"})
     assert del_res.status_code == 204
+    assert sql_file.exists()
 
     # Deleting again -> 404
     assert client.delete(f"/api/jobs/{job_id}", headers={"Authorization": f"Bearer {token1}"}).status_code == 404

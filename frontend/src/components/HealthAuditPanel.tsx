@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { downloadText } from "../helpers";
 import type { AuditReport, AuditSeverity } from "../types";
 
@@ -9,22 +10,24 @@ function labelForRule(rule: string): string {
 
 function buildRemediationSql(report: AuditReport): string {
   const lines = [
-    "-- PGSplit Enterprise - Schema Health Remediation Script",
+    "-- PGSplit Enterprise - Schema Health Review Notes",
     `-- Job ID: ${report.job_id || "unknown"}`,
     `-- Health Score: ${report.summary.score}/100 (Grade ${report.summary.grade})`,
     "",
   ];
   for (const issue of report.issues) {
     lines.push(`-- [${issue.severity.toUpperCase()}] ${issue.title}`);
-    lines.push(issue.remediation);
+    lines.push(...issue.remediation.split("\n").map(line => "-- " + line));
     lines.push("");
   }
   return lines.join("\n");
 }
 
-export function HealthAuditPanel({ report, loading }: { report: AuditReport | null; loading?: boolean }) {
+export function HealthAuditPanel({ report, loading, onSelect }: { onSelect: (id:string)=>void; report: AuditReport | null; loading?: boolean }) {
+  const [severityFilter, filter] = useState("all");
+  const [copyStatus, setCopy] = useState("");
   if (loading) return <section className="health-panel empty-state">Loading schema health checks...</section>;
-  if (!report) return <section className="health-panel empty-state">Complete a split to run the schema health audit.</section>;
+  if (!report) return <section className="health-panel empty-state">Health report unavailable. Reload the job to retry.</section>;
 
   const grouped = severityOrder.map((severity) => ({ severity, issues: report.issues.filter((issue) => issue.severity === severity) }));
   const summary = report.summary;
@@ -38,19 +41,28 @@ export function HealthAuditPanel({ report, loading }: { report: AuditReport | nu
         <button
           type="button"
           className="tool-button"
-          onClick={() => downloadText(`remediation_${report.job_id || "schema"}.sql`, buildRemediationSql(report), "text/sql")}
+          onClick={() => downloadText(`review_${report.job_id || "schema"}.txt`, buildRemediationSql(report), "text/plain")}
         >
-          Download remediation.sql
+          Download review notes
         </button>
       )}
     </header>
-    {summary.total_issues > 0 && grouped.map(({ severity, issues }) => issues.length > 0 && <section className="health-group" key={severity}>
+    {summary.total_issues > 0 && <div className="action-line">
+      <select aria-label="Filter findings" value={severityFilter} onChange={e=>filter(e.target.value)}>
+        <option value="all">All findings</option>{grouped.map(g=><option value={g.severity} disabled={!g.issues.length} key={g.severity}>{g.severity} ({g.issues.length})</option>)}
+      </select><span>Review suggested changes against your data before applying them.</span><span role="status">{copyStatus}</span>
+    </div>}
+    {summary.total_issues > 0 && grouped.filter(g=>severityFilter==="all" || g.severity===severityFilter).map(({ severity, issues }) => issues.length > 0 && <section className="health-group" key={severity}>
       <h3>{severity} findings <span>{issues.length}</span></h3>
       <div className="health-issues">{issues.map((issue) => <article className={`health-issue ${issue.severity}`} key={issue.id}>
         <div className="health-issue-heading"><span className={`severity-chip ${issue.severity}`}>{issue.severity}</span><strong>{issue.title}</strong></div>
         <p>{issue.description}</p>
         <div className="health-issue-meta"><span>{issue.schema ? `${issue.schema}.` : ""}{issue.object_name}</span><span>{issue.object_type}</span><span>{issue.category}</span></div>
         <div className="health-remediation"><span>Recommended action</span><code>{issue.remediation}</code></div>
+        <div className="action-line">
+          <button className="tool-button" onClick={()=>onSelect(issue.object_id)}>Inspect SQL</button>
+          <button className="tool-button" onClick={async()=>{try {await navigator.clipboard.writeText(issue.remediation);setCopy("Copied recommendation");}catch{setCopy("Select the recommendation to copy it manually.");}}}>Copy recommendation</button>
+        </div>
       </article>)}</div>
     </section>)}
     {report.passed_rules.length > 0 && <footer className="health-passed">Passed checks: {report.passed_rules.map(labelForRule).join(" · ")}</footer>}

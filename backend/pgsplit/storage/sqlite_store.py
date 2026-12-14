@@ -437,7 +437,15 @@ class SQLiteStore:
             self._insert_event(connection, job_id, "info", "parsing", "Preparing dump stream", {"percent": 5})
             connection.commit()
 
-    def mark_failed(self, job_id: str, message: str) -> None:
+    def unfinished(self) -> list[str]:
+        with self._lock, self._connect() as db:
+            return [row[0] for row in db.execute("SELECT job_id FROM jobs WHERE status IN ('queued','running')")]
+
+    def expired(self, cutoff: str) -> list[str]:
+        with self._lock, self._connect() as db:
+            return [row[0] for row in db.execute("SELECT job_id FROM jobs WHERE finished_at < ?", (cutoff,))]
+
+    def mark_failed(self, job_id: str, message: str, status: str = "failed") -> None:
         finished_at = _utc_now()
         with self._lock, self._connect() as connection:
             duration = self._duration_for_job(connection, job_id, finished_at)
@@ -447,9 +455,9 @@ class SQLiteStore:
                 SET status = ?, finished_at = ?, message = ?, stage = ?, current_step = ?, duration_seconds = ?
                 WHERE job_id = ?
                 """,
-                ("failed", finished_at, message, "failed", message, duration, job_id),
+                (status, finished_at, message, status, message, duration, job_id),
             )
-            self._insert_event(connection, job_id, "error", "failed", message, {"duration_seconds": duration})
+            self._insert_event(connection, job_id, "info" if status == "cancelled" else "error", status, message, {"duration_seconds": duration})
             connection.commit()
 
     def mark_completed(

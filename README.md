@@ -62,6 +62,34 @@ Upload a PostgreSQL dump → stream-parse it safely → explore every object, de
 
 ---
 
+## Try the guided sample
+
+Create a workspace account and select **Try sample dump** on Home. The built-in
+bookshop example contains only synthetic records. Select **Process Dump** to
+run the same analysis as an uploaded file.
+
+1. In **ERD**, select orders to see its relationship to customers. Use **Inspect SQL** to read the definition.
+2. In **Schema Health**, filter for critical findings and inspect the missing primary key on notes. Review recommendations before applying them.
+3. In **Restore Planner**, preview the full script and download the ZIP. Test it in a separate database first.
+
+## Docker pilot
+
+From the repository root, run `docker compose up --build -d` and open
+[the application](http://127.0.0.1:8091). Check startup with `docker compose ps`
+and `docker compose logs pgsplit`. Run `docker compose down` to stop the service.
+The named volume retains accounts and job state across restarts.
+
+Use one process and one replica per volume. The [container profile](config/hosted.yaml)
+allows plain UTF-8 SQL uploads up to 25 MiB, with one active job and two waiting.
+It disables server paths. Finished jobs and their files expire after 24 hours.
+Cleanup runs at startup and every five minutes. Failed or cancelled jobs can
+be retried while their input remains available. Restarted workers mark interrupted
+jobs as failed so you can retry them. Delete a finished job to remove its files early.
+
+Keep the pilot on loopback. Registration is open. Before sharing it publicly,
+complete the access controls, proxy limits, backup and operational checks in
+the [release plan](docs/hosted-release.md). Use only trusted dumps for restores.
+
 ## 🚀 Quick Start (Step by Step)
 
 > **Prerequisites:** Python 3.12+, Node.js 18+, npm, Git
@@ -249,6 +277,23 @@ var/logs/
 
 ## ✅ Running Tests & Verification
 
+### Browser workflows
+
+The Playwright tests create disposable accounts and jobs. Use a separate test
+instance on port 8092, with no production data mounted. From the repository root, run
+
+```powershell
+docker build -f deploy/Dockerfile -t pgsplit:phase2 .
+docker run --rm -d --name pgsplit-phase2-ui -p 127.0.0.1:8092:8091 pgsplit:phase2
+cd frontend
+npm ci
+npx playwright install chromium --only-shell
+npm run test:e2e
+docker stop pgsplit-phase2-ui
+```
+
+GitHub Actions runs these tests on its temporary Compose service on port 8091.
+
 ```bash
 # Run the full test suite
 python -m pytest -q
@@ -296,10 +341,10 @@ python -m pip install -e .
 | Sprint 5 | Schema diff engine (`/api/diff` backend) | ✅ Done |
 | Sprint 6 | Schema diff frontend UI (`/compare` page) | ✅ Done |
 | Sprint 7 | 50% Performance & UI revamp (code splitting, toast system, drag-drop, job delete, HTML diff report) | ✅ Done |
-| Future | Docker / Compose deployment | 📋 Planned |
+| Phase 1 | Docker / Compose pilot | Image verification in CI |
 | Future | AWS microservices split | 📋 Planned |
 
-See [docs/aws-microservices-plan.md](docs/aws-microservices-plan.md) for the target enterprise architecture.
+Start with the [architecture review and hosted release plan](docs/hosted-release.md) for the first working deployment. See the [AWS architecture proposal](docs/aws-microservices-plan.md) for longer-term scaling options.
 
 ---
 

@@ -181,7 +181,7 @@ class RestoreScriptGenerator:
                 rel_path = f"../{str(obj['path']).replace('\\', '/')}"
                 handle.write(f"-- {obj['object_type']}: {obj['object_id']}\n")
                 handle.write(f"\\echo 'Restoring {obj['object_id']}'\n")
-                handle.write(f"\\i {rel_path}\n\n")
+                handle.write(f"\\ir {rel_path}\n\n")
 
         return {
             "script_name": selection.script_name,
