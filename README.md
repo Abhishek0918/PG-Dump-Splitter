@@ -13,13 +13,13 @@ PGSplit turns a plain-text PostgreSQL dump into **one SQL file per object**, a s
 - **Local workspace** uses the quick start below. Registration is open on loopback.
 - **Private self-hosted MVP** uses the [production runbook](docs/operations.md). It has a separate volume, operator-managed accounts, HTTPS, cookie sessions, quotas and offline recovery. Use a single host with trusted users.
 
-A public license is pending owner selection. This checkout does not yet grant an open-source license.
+PGSplit is licensed under [Apache 2.0](LICENSE). See [third-party terms](THIRD_PARTY.md) and the [project website](https://abhishek0918.github.io/PG-Dump-Splitter/).
 
 ## GitHub distribution
 
-The [MVP plan](docs/product-improvement-plan.md) keeps SQL processing on your machine. GitHub Pages will serve the product guide. GitHub Releases will provide checksums and a Compose file pinned to the published image digest. See the [maintainer release guide](docs/release.md).
+The [MVP plan](docs/product-improvement-plan.md) keeps SQL processing on your machine. [GitHub Releases](https://github.com/Abhishek0918/PG-Dump-Splitter/releases/latest) provides checksums and a Compose file pinned to the published image digest. See the [maintainer release guide](docs/release.md).
 
-Until the first public image is available, use the source build below. After publication, start the latest stable build with Docker alone on a compatible Linux container host.
+On Linux amd64 or Docker Desktop with compatible Linux containers, start the public image with Docker. For offline use, download the release assets, verify SHA256SUMS, run `docker load -i pgsplit-linux-amd64.tar.gz` and replace `:latest` below with the loaded version tag (for example `:2.2.0`).
 
 ```sh
 docker run -d --name pgsplit --restart unless-stopped --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:8091:8091 -v pgsplit-data:/app/var ghcr.io/abhishek0918/pg-dump-splitter:latest

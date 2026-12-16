@@ -109,4 +109,4 @@ The restore rejects a nonempty destination and clears all sessions. Test the rec
 
 ## Release boundaries
 
-The MVP is designed for private use. Public availability requires a license decision, a real domain and certificate rehearsal, operational ownership, tested external alerts and off-host recovery, dependency review and capacity testing with representative workloads. No cloud resources or publication workflow are required to run this profile locally.
+The MVP is designed for private use. Operating a public service requires a real domain and certificate rehearsal, operational ownership, tested external alerts and off-host recovery, dependency review and capacity testing with representative workloads. No cloud resources or publication workflow are required to run this profile locally.

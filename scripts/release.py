@@ -1,4 +1,5 @@
 """Validate a stable release, then package the local Compose file by digest."""
+import hashlib
 import os
 import re
 import sys
@@ -11,7 +12,8 @@ def metadata(root: Path, tag: str, repository: str) -> tuple[str, str]:
     if tag != f"v{version}" or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
         raise ValueError("Expected a stable vX.Y.Z tag matching pyproject.toml")
     license_file = root / "LICENSE"
-    if not license_file.is_file() or not license_file.read_text(encoding="utf-8").strip():
+    apache = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    if not license_file.is_file() or hashlib.sha256(license_file.read_bytes().replace(b"\r\n", b"\n")).hexdigest() != apache:
         raise ValueError("Add the approved LICENSE before publishing")
     if not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", repository):
         raise ValueError("Invalid repository name")

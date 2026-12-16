@@ -14,10 +14,11 @@ DIGEST = f"{IMAGE}@sha256:" + "a" * 64
 def test_license_and_version_guard(tmp_path):
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "2.2.0"')
     license_file = tmp_path / "LICENSE"
-    for content in (None, " ", "fixture"):
+    approved = (ROOT / "LICENSE").read_text()
+    for content in (None, " ", "fixture", approved):
         if content is not None:
             license_file.write_text(content)
-        if content == "fixture":
+        if content == approved:
             assert metadata(tmp_path, "v2.2.0", "Owner/PG-Dump-Splitter") == (IMAGE, "2.2.0")
         else:
             with pytest.raises(ValueError, match="LICENSE"):

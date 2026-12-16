@@ -17,7 +17,7 @@ This plan supersedes the hosted launch proposal and enterprise roadmap for the M
 ## Phase 4 launch checklist
 
 1. Test the packaged app locally against synthetic fixtures. Check larger private dumps on loopback only. Never include those dumps, their outputs or screenshots in CI.
-2. Review contributors' rights, dependencies and redistribution terms. Obtain the owner's license choice and add the approved LICENSE before tagging.
+2. Review contributors' rights, dependencies and redistribution terms. Apache-2.0 is approved for PGSplit. Check the packaged inventory against [third-party terms](../THIRD_PARTY.md) before tagging.
 3. Merge the deployment branch through review. Require passing main CI. Enable GitHub Pages with the Actions source and run the Pages workflow. Verify project-relative links and mobile layout.
 4. Follow the [release procedure](release.md) for a tag matching the package version. Publish the tested image to GHCR and attach digest-pinned Compose configuration and checksums to GitHub Releases.
 5. Verify anonymous pulls, checksum verification, registration, upload, search, download, restart and deletion on a clean host. Confirm the previous release can be restored with its matching backup. Announce only after these checks pass.

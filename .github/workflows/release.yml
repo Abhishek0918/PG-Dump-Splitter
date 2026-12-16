@@ -46,6 +46,9 @@ jobs:
             --label "org.opencontainers.image.version=$VERSION" .
           docker run -d --name candidate -v "$PWD/tests/fixtures:/app/tests/fixtures:ro" "$IMAGE:$VERSION"
           trap 'docker rm -fv candidate' EXIT
+          docker cp candidate:/app/THIRD-PARTY.txt THIRD-PARTY.txt
+          grep -q 'lucide-react' THIRD-PARTY.txt
+          grep -q 'snapshot.debian.org' THIRD-PARTY.txt
           for retry in {1..60}; do
             if [ "$(docker inspect -f '{{.State.Health.Status}}' candidate)" = healthy ]; then
               docker exec -i candidate python - < scripts/smoke.py
@@ -66,9 +69,10 @@ jobs:
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
           python3 scripts/release.py "$digest"
           docker compose -f compose.release.yaml config --quiet
-          sha256sum compose.release.yaml > SHA256SUMS
+          docker save "$IMAGE:$VERSION" | gzip -1 > pgsplit-linux-amd64.tar.gz
+          sha256sum compose.release.yaml LICENSE THIRD-PARTY.txt pgsplit-linux-amd64.tar.gz > SHA256SUMS
           docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
           docker push "$IMAGE:latest"
-          gh release create "$GITHUB_REF_NAME" compose.release.yaml SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" compose.release.yaml SHA256SUMS LICENSE THIRD-PARTY.txt pgsplit-linux-amd64.tar.gz \
             --verify-tag --title "PG Dump Splitter $VERSION" --generate-notes \
-            --notes "Linux amd64. Pull the tested image with \`docker pull $digest\`. Download compose.release.yaml and SHA256SUMS for local use."
+            --notes "Self-hosted PostgreSQL dump analysis for Linux amd64. Licensed under Apache-2.0. Verify downloads with \`sha256sum -c SHA256SUMS\`. Load the offline image with \`docker load -i pgsplit-linux-amd64.tar.gz\` or pull \`$digest\`. See the README for local setup and THIRD-PARTY.txt for notices."

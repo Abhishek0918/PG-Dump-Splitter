@@ -1,10 +1,12 @@
 [build-system]
-requires = ["setuptools>=70"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pgsplit-enterprise"
 version = "2.2.0"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 description = "Streaming PostgreSQL dump splitter with metadata, restore planning, and a local IDE-style UI."
 readme = "README.md"
 requires-python = ">=3.12"

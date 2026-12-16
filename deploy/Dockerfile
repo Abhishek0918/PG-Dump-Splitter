@@ -2,7 +2,7 @@ FROM python:3.12-slim AS backend
 
 WORKDIR /app
 
-COPY pyproject.toml README.md requirements.txt ./
+COPY pyproject.toml README.md requirements.txt LICENSE ./
 COPY backend ./backend
 RUN pip install --no-cache-dir .
 
@@ -20,6 +20,9 @@ WORKDIR /app
 COPY --from=backend /usr/local /usr/local
 COPY config/hosted.yaml ./hosted.yaml
 COPY --from=frontend /ui/dist ./frontend/dist
+COPY LICENSE THIRD_PARTY.md scripts/image_notices.py ./
+RUN python image_notices.py
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 ENV PGSPLIT_DIST=/app/frontend/dist PYTHONDONTWRITEBYTECODE=1
 RUN useradd --uid 10001 --create-home pgsplit && mkdir -p var/runtime && chown -R pgsplit:pgsplit var
 USER pgsplit
