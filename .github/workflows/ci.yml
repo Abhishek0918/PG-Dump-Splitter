@@ -28,6 +28,7 @@ jobs:
       - name: Install Chromium for UI checks
         working-directory: frontend
         run: npx playwright install --with-deps chromium --only-shell
+      - run: node site/check.cjs
       - name: Restore synthetic data into disposable PostgreSQL
         run: |
           docker run -d --name pgcheck -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16

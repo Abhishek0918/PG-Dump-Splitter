@@ -1,5 +1,7 @@
 # PGSplit architecture review and hosted release plan
 
+Historical proposal. The [current MVP plan](product-improvement-plan.md) replaces the hosted launch with local Docker distribution through GitHub.
+
 Reviewed version 2.2.0 at commit `4b8e405` on 14 December 2026. This is a source review and proposed backlog. Runtime behavior, performance and deployment remain unverified.
 
 ## Release decision

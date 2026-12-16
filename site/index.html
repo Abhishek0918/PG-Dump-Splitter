@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="description" content="Split a plain PostgreSQL dump into SQL files, explore relationships and prepare restore scripts on your own computer.">
+  <title>PGSplit · Local PostgreSQL dump splitter</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./copy.js" defer></script>
+</head>
+<body>
+  <header>
+    <strong>
+      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="currentColor"/>
+        <g fill="none" stroke="white" stroke-width="2">
+          <ellipse cx="20" cy="13" rx="9" ry="4"/>
+          <path d="M11 13v14a9 4 0 0 0 18 0V13M11 20a9 4 0 0 0 18 0"/>
+        </g>
+      </svg>
+      PGSplit
+    </strong>
+    <nav aria-label="Resources">
+      <a href="https://github.com/Abhishek0918/PG-Dump-Splitter#readme">Docs</a>
+      <a href="https://github.com/Abhishek0918/PG-Dump-Splitter">GitHub ↗</a>
+    </nav>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <p class="label">PostgreSQL · Local workspace</p>
+        <h1 id="title">One SQL dump.<br><span>A schema you<br>can explore.</span></h1>
+        <p>Turn a plain-text PostgreSQL dump into individual SQL files. Trace relationships and review restore scripts without connecting to a live database.</p>
+        <a class="primary" href="#install">Run with Docker <span aria-hidden="true">↓</span></a>
+      </div>
+      <figure aria-label="In the example bookshop schema, each order links to a customer and notes link to orders.">
+        <div class="map" aria-hidden="true">
+          <svg viewBox="0 0 100 80" fill="none" stroke="currentColor" stroke-width=".45">
+            <path d="M27 21V36Q27 40 31 40H54M75 45V61Q75 65 71 65H47"/>
+            <g fill="currentColor"><circle cx="54" cy="40" r="1"/><circle cx="47" cy="65" r="1"/></g>
+          </svg>
+          <div class="table customers"><b>shop.customers</b><code>id <em>PK</em></code><code>name</code></div>
+          <div class="table orders"><b>shop.orders</b><code>id <em>PK</em></code><code>customer_id <em>FK</em></code><code>total</code></div>
+          <div class="table notes"><b>shop.notes</b><code>order_id <em>FK</em></code><code>body</code></div>
+        </div>
+        <figcaption>bookshop.sql <span>3 tables · 2 relationships</span></figcaption>
+      </figure>
+    </section>
+    <section id="install" aria-labelledby="start">
+      <div>
+        <h2 id="start">Start a local workspace</h2>
+        <p>Install Git and Docker with Compose v2. Run these commands in a terminal with Docker running.</p>
+      </div>
+      <div class="terminal">
+        <div class="bar">Build from source <button hidden type="button">Copy commands</button></div>
+        <pre><code>git clone https://github.com/Abhishek0918/PG-Dump-Splitter.git
+cd PG-Dump-Splitter
+docker compose up --build -d --wait</code></pre>
+        <div role="status"></div>
+      </div>
+      <details>
+        <summary>Use a prebuilt Docker image</summary>
+        <p>Check the <a href="https://github.com/Abhishek0918/PG-Dump-Splitter/releases">release notes</a> for a public Linux AMD64 image first. Run this command instead of building from source. It uses a separate data volume.</p>
+        <div class="terminal">
+          <div class="bar">After image publication <button hidden type="button">Copy command</button></div>
+          <pre><code>docker run -d --name pgsplit --restart unless-stopped --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:8091:8091 -v pgsplit-data:/app/var ghcr.io/abhishek0918/pg-dump-splitter:latest</code></pre>
+          <div role="status"></div>
+        </div>
+      </details>
+      <p>Open <a href="http://127.0.0.1:8091">127.0.0.1:8091</a> and create a local account. Choose <strong>Try sample dump</strong>, then <strong>Process Dump</strong> to explore the bookshop example.</p>
+    </section>
+  </main>
+  <footer>
+    <p>Keep the local port private. Registration is open on your computer. For a shared server, follow the <a href="https://github.com/Abhishek0918/PG-Dump-Splitter/blob/main/docs/operations.md">private deployment guide</a>.</p>
+  </footer>
+</body>
+</html>

@@ -18,6 +18,28 @@ python scripts/check_production.py
 
 Use the development Python environment from the README. The test reads Caddy's local CA from the proxy and verifies TLS for this process only. It checks closed registration, provisioning, cookies, upload, archive download, cross-origin rejection, deletion and logout. Local browsers may distrust this temporary CA. Avoid adding it to the system trust store. Stop the test project with `docker compose down`. Only remove volumes belonging to disposable projects.
 
+### Optional private SQL test
+
+Use a fresh PowerShell window. The following check uploads the file to a disposable Docker volume on this machine, compares the job with itself, verifies analysis endpoints and checks both ZIP archives. It does not execute the SQL. Only use a trusted local Docker context. Keep the file outside the repository. The cleanup removes all data in the uniquely named test project, including failed jobs.
+
+```powershell
+$env:COMPOSE_FILE = "compose.production.yaml"
+$env:COMPOSE_PROJECT_NAME = "pgsplit-private-check"
+$env:PGSPLIT_HOST = "localhost:9444"
+$env:PGSPLIT_PORT = "9444"
+$env:PGSPLIT_BIND = "127.0.0.1"
+$env:PGSPLIT_TEST_SQL = "C:\private\example.sql"
+try {
+    docker compose up --build -d --wait --wait-timeout 120
+    if ($LASTEXITCODE) { throw "Startup failed" }
+    python scripts/check_production.py
+    if ($LASTEXITCODE) { throw "Verification failed" }
+} finally {
+    docker compose down --volumes
+    Remove-Item Env:PGSPLIT_TEST_SQL
+}
+```
+
 ## Configure a dedicated host
 
 Use a fresh shell and a dedicated DNS hostname. Configure the following environment for the operator running Compose. Examples below use a POSIX shell.

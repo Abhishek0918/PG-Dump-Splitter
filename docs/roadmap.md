@@ -1,6 +1,8 @@
 # Roadmap
 
-## Current Direction: Enterprise PG Dump Analyzer
+The [MVP improvement plan](product-improvement-plan.md) governs the current release. The phases below describe a separate, longer-term enterprise proposal.
+
+## Future direction
 
 The project is now focused on becoming an enterprise PostgreSQL dump analyzer. Splitting remains a core capability, but the larger goal is to let users do almost anything useful with a dump file: inspect, search, analyze, validate, visualize, restore-plan, report, and export.
 

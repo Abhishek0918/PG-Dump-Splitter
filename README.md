@@ -15,6 +15,18 @@ PGSplit turns a plain-text PostgreSQL dump into **one SQL file per object**, a s
 
 A public license is pending owner selection. This checkout does not yet grant an open-source license.
 
+## GitHub distribution
+
+The [MVP plan](docs/product-improvement-plan.md) keeps SQL processing on your machine. GitHub Pages will serve the product guide. GitHub Releases will provide checksums and a Compose file pinned to the published image digest. See the [maintainer release guide](docs/release.md).
+
+Until the first public image is available, use the source build below. After publication, start the latest stable build with Docker alone on a compatible Linux container host.
+
+```sh
+docker run -d --name pgsplit --restart unless-stopped --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:8091:8091 -v pgsplit-data:/app/var ghcr.io/abhishek0918/pg-dump-splitter:latest
+```
+
+Open [localhost:8091](http://localhost:8091). This command creates a separate local data volume. Keep the loopback binding because local registration is open. Use `docker stop pgsplit` and `docker start pgsplit` to stop and resume. Back up the volume before upgrading.
+
 ## Docker quick start
 
 Install Git and Docker with Compose v2 or later. On Windows, start Docker Desktop in Linux container mode. The image includes Python and the compiled web interface.

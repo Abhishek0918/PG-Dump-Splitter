@@ -1,0 +1,74 @@
+name: Publish stable release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Require licensed, tested main tip and matching stable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release.py >> "$GITHUB_ENV"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          result=$(gh run list --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')
+          test "$result" = success || { echo "Wait for main CI to pass, then rerun."; exit 1; }
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release already exists"
+            exit 1
+          fi
+      - name: Build and smoke test the exact image
+        run: |
+          set -euo pipefail
+          docker build -f deploy/Dockerfile -t "$IMAGE:$VERSION" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" .
+          docker run -d --name candidate -v "$PWD/tests/fixtures:/app/tests/fixtures:ro" "$IMAGE:$VERSION"
+          trap 'docker rm -fv candidate' EXIT
+          for retry in {1..60}; do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' candidate)" = healthy ]; then
+              docker exec -i candidate python - < scripts/smoke.py
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Publish image, digest and local Compose file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          docker push "$IMAGE:$VERSION"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
+          python3 scripts/release.py "$digest"
+          docker compose -f compose.release.yaml config --quiet
+          sha256sum compose.release.yaml > SHA256SUMS
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          gh release create "$GITHUB_REF_NAME" compose.release.yaml SHA256SUMS \
+            --verify-tag --title "PG Dump Splitter $VERSION" --generate-notes \
+            --notes "Linux amd64. Pull the tested image with \`docker pull $digest\`. Download compose.release.yaml and SHA256SUMS for local use."
