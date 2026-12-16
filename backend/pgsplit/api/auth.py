@@ -7,12 +7,13 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from pgsplit.storage.sqlite_store import SQLiteStore, UserRecord
 
-_ITERATIONS = 210_000
+_ITERATIONS = 600_000
+COOKIE = "__Host-pgsplit"
 
 
 class RegisterRequest(BaseModel):
@@ -38,7 +39,9 @@ def create_auth_router(store: SQLiteStore) -> APIRouter:
     router = APIRouter(prefix="/api/auth", tags=["auth"])
 
     @router.post("/register", response_model=AuthResponse)
-    def register(payload: RegisterRequest) -> AuthResponse:
+    def register(payload: RegisterRequest, request: Request) -> AuthResponse:
+        if request.app.state.production:
+            raise HTTPException(403, "Registration disabled")
         email = _clean_email(payload.email)
         if store.get_user_by_email(email):
             raise HTTPException(status_code=409, detail="Email is already registered")
@@ -46,17 +49,29 @@ def create_auth_router(store: SQLiteStore) -> APIRouter:
         return _issue_session(store, user, remember_me=False)
 
     @router.post("/login", response_model=AuthResponse)
-    def login(payload: LoginRequest) -> AuthResponse:
+    def login(payload: LoginRequest, request: Request, response: Response) -> AuthResponse:
         user = store.get_user_by_email(_clean_email(payload.email))
-        if user is None or not verify_password(payload.password, user.password_hash):
+        if user is None:
+            hash_password(payload.password)
             raise HTTPException(status_code=401, detail="Invalid email or password")
-        return _issue_session(store, user, remember_me=payload.remember_me)
+        if not verify_password(payload.password, user.password_hash):
+            raise HTTPException(status_code=401, detail="Invalid email or password")
+        secure = request.app.state.production
+        session = _issue_session(store, user, remember_me=payload.remember_me and not secure)
+        if secure:
+            response.set_cookie(COOKIE, session.access_token, httponly=True, secure=True,
+                                samesite="strict", path="/", max_age=86400 if payload.remember_me else None)
+            session.access_token = ""
+            session.token_type = "cookie"
+        return session
 
     @router.post("/logout")
-    def logout(authorization: str | None = Header(default=None)) -> dict[str, str]:
-        token = _bearer_token(authorization)
+    def logout(request: Request, response: Response, authorization: str | None = Header(default=None)) -> dict[str, str]:
+        token = request.cookies.get(COOKIE) if request.app.state.production else _bearer_token(authorization)
         if token:
             store.delete_session(_session_id(token))
+        if request.app.state.production:
+            response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict")
         return {"status": "ok"}
 
     @router.get("/me")
@@ -67,8 +82,8 @@ def create_auth_router(store: SQLiteStore) -> APIRouter:
 
 
 def current_user(store: SQLiteStore):
-    def dependency(authorization: str | None = Header(default=None)) -> UserRecord:
-        token = _bearer_token(authorization)
+    def dependency(request: Request, authorization: str | None = Header(default=None)) -> UserRecord:
+        token = request.cookies.get(COOKIE) if request.app.state.production else _bearer_token(authorization)
         if not token:
             raise HTTPException(status_code=401, detail="Missing bearer token")
         user = store.get_user_for_session(_session_id(token))

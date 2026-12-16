@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 import os
+import time
 import re
 import zipfile
 import shutil
@@ -29,7 +30,11 @@ class DumpAnalysisRunner:
     def run(self, job_id: str, source_path: Path) -> None:
         stop = self.active.setdefault(job_id, Event())
 
+        deadline = time.monotonic() + 900
+
         def check():
+            if self.config.extras.get("production") and time.monotonic() > deadline:
+                raise TimeoutError("Job exceeded time budget")
             if stop.is_set():
                 raise InterruptedError("Cancelled")
 

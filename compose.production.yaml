@@ -1,0 +1,41 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    environment:
+      PGSPLIT_MODE: production
+      PGSPLIT_ORIGIN: https://${PGSPLIT_HOST:?set PGSPLIT_HOST}
+    volumes:
+      - data:/app/var
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 128
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/ready',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+  proxy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      PGSPLIT_HOST: ${PGSPLIT_HOST:?set PGSPLIT_HOST}
+    ports:
+      - "${PGSPLIT_BIND:-127.0.0.1}:${PGSPLIT_PORT:-443}:${PGSPLIT_PORT:-443}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    restart: unless-stopped
+volumes:
+  data:
+  certificates:

@@ -22,3 +22,7 @@ logs
 .pytest_cache
 .pytest_tmp
 /PROJECT-GUIDE.local.md
+AGENTS.md
+backups
+*.pem
+*.key

@@ -8,6 +8,13 @@ PGSplit turns a plain-text PostgreSQL dump into **one SQL file per object**, a s
 
 ![PGSplit displaying the bookshop schema, with orders linked to customers and notes linked to orders](docs/images/bookshop-erd.png)
 
+## Choose a deployment
+
+- **Local workspace** uses the quick start below. Registration is open on loopback.
+- **Private self-hosted MVP** uses the [production runbook](docs/operations.md). It has a separate volume, operator-managed accounts, HTTPS, cookie sessions, quotas and offline recovery. Use a single host with trusted users.
+
+A public license is pending owner selection. This checkout does not yet grant an open-source license.
+
 ## Docker quick start
 
 Install Git and Docker with Compose v2 or later. On Windows, start Docker Desktop in Linux container mode. The image includes Python and the compiled web interface.

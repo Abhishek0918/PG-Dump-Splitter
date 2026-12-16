@@ -328,6 +328,7 @@ export default function SplitterPage() {
     request.onload = () => {
       try {
         if (request.status === 413) throw new Error("File exceeds the upload limit. Choose a smaller dump.");
+        if (request.status === 429) throw new Error("Too many requests. Wait a minute before retrying.");
         if (request.status === 503) throw new Error("The queue is full or disk space is low. Try again shortly.");
         if (request.status === 401) throw new Error("Session expired. Sign in again to retry.");
         const payload = JSON.parse(request.responseText || "{}") as JobResponse;

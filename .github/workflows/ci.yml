@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test-build:
     runs-on: ubuntu-latest
@@ -50,3 +53,17 @@ jobs:
           docker compose up --build -d --wait --wait-timeout 90
           python scripts/smoke.py
           npm --prefix frontend run test:e2e
+      - name: Verify private HTTPS profile
+        env:
+          PGSPLIT_HOST: localhost:9443
+          PGSPLIT_PORT: "9443"
+          COMPOSE_PROJECT_NAME: pgsplit-phase3-check
+          COMPOSE_FILE: compose.production.yaml
+        run: |
+          trap 'docker compose down --volumes' EXIT
+          docker compose up --build -d --wait --wait-timeout 120
+          for i in {1..30}; do
+            docker compose exec -T proxy test -f /data/caddy/pki/authorities/local/root.crt && break
+            sleep 1
+          done
+          python scripts/check_production.py

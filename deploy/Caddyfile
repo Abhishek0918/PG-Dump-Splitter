@@ -1,0 +1,20 @@
+{
+    servers {
+        timeouts {
+            read_header 10s
+            read_body 120s
+            idle 60s
+        }
+    }
+}
+https://{$PGSPLIT_HOST} {
+    header Strict-Transport-Security "max-age=31536000"
+    respond /ready* 404
+    request_body {
+        max_size 26279936
+    }
+    reverse_proxy app:8091 {
+        header_up X-Pgsplit-Client {remote_host}
+        header_up X-Forwarded-Proto https
+    }
+}

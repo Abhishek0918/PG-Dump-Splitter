@@ -28,3 +28,11 @@ frontend/vite.config.d.ts
 sample_v2.sql
 sample_dump.sql
 /PROJECT-GUIDE.local.md
+.env
+.env.*
+!.env.example
+/backups/
+*.pem
+*.key
+*.sql
+!tests/fixtures/*.sql

@@ -104,4 +104,4 @@ def serve(
 
     cfg = _load_config(config)
     application = create_api(cfg)
-    uvicorn.run(application, host=host, port=port)
+    uvicorn.run(application, host=host, port=port, access_log=not application.state.production)

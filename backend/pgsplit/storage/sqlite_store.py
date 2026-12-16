@@ -355,6 +355,20 @@ class SQLiteStore:
             ).fetchone()
         return self._row_to_user(row) if row else None
 
+    def revoke_expired(self):
+        with self._lock, self._connect() as db:
+            db.execute("DELETE FROM sessions WHERE expires_at <= ?", (_utc_now(),))
+
+    def user_usage(self, user_id):
+        with self._connect() as db:
+            return db.execute("SELECT COUNT(*), COALESCE(SUM(file_size_bytes),0) FROM jobs WHERE user_id=?",
+                              (user_id,)).fetchone()
+
+    def reset_password(self, user_id, password_hash):
+        with self._lock, self._connect() as db:
+            db.execute("UPDATE users SET password_hash=? WHERE user_id=?", (password_hash, user_id))
+            db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+
     def delete_session(self, session_id: str) -> None:
         with self._lock, self._connect() as connection:
             connection.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))

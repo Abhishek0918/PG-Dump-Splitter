@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from threading import Event, BoundedSemaphore
 from datetime import datetime, timezone, timedelta
 import re
@@ -36,6 +37,7 @@ class SplitterService:
         self.cleanup_expired()
 
     def cleanup_expired(self):
+        self.store.revoke_expired()
         hours = self.config.extras.get("retention_hours", 0)
         if hours:
             cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
@@ -43,7 +45,7 @@ class SplitterService:
                 try:
                     self.delete_job(job_id)
                 except OSError:
-                    continue  # Files still in use will be retried on the next sweep.
+                    logging.getLogger("uvicorn.error").warning("Expired job cleanup failed. Retrying next sweep.")
 
     def _schedule(self, job_id: str, path: Path):
         with self.runner.lock:
@@ -111,6 +113,12 @@ class SplitterService:
         raw_name = upload.filename or f"{job_id}.sql"
         safe_name = self._clean_input_name(raw_name)
         self._validate_sql_filename(safe_name)
+        remaining = None
+        if self.config.extras.get("production"):
+            count, used = self.store.user_usage(user_id)
+            if count >= 10:
+                raise ValueError("Job limit reached. Delete finished jobs before uploading.")
+            remaining = 100 * 1024 * 1024 - used
         target_dir = self.config.uploads_dir / job_id
         target_dir.mkdir(parents=True, exist_ok=True)
         target_path = target_dir / safe_name
@@ -122,6 +130,10 @@ class SplitterService:
                     if not chunk:
                         break
                     bytes_written += len(chunk)
+                    if remaining is not None and bytes_written > remaining:
+                        raise ValueError("Input quota exceeded. Delete finished jobs to free space.")
+                    if self.config.extras.get("production") and b"\x00" in chunk:
+                        raise ValueError("Only UTF-8 plain SQL is accepted")
                     if self.config.max_upload_bytes > 0 and bytes_written > self.config.max_upload_bytes:
                         raise ValueError(f"Upload exceeds maximum size of {self.config.max_upload_bytes} bytes")
                     handle.write(chunk)

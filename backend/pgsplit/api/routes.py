@@ -25,6 +25,8 @@ def _as_job_response(job) -> JobResponse:
 
 def create_api(config: SplitterConfig | None = None) -> FastAPI:
     cfg = config or SplitterConfig()
+    from pgsplit.api.production import install_controls, production_origin
+    origin = production_origin(cfg)
     service = SplitterService(cfg)
 
     @asynccontextmanager
@@ -70,9 +72,13 @@ def create_api(config: SplitterConfig | None = None) -> FastAPI:
                 return PlainTextResponse("Upload too large", status_code=413)
         return await call_next(request)
 
+    app.state.production = bool(origin)
+    if origin:
+        install_controls(app, service, origin)
+
     @app.get("/api/capabilities")
     def capabilities():
-        return {"path_jobs": cfg.allow_path_jobs, "max_upload_bytes": cfg.max_upload_bytes,
+        return {"registration": not bool(origin), "path_jobs": cfg.allow_path_jobs, "max_upload_bytes": cfg.max_upload_bytes,
                 "retention_hours": cfg.extras.get("retention_hours", 0)}
 
     react_assets_dir = react_dist_dir / "assets"
