@@ -22,7 +22,7 @@ jobs:
       - name: Stage static files only
         run: |
           mkdir public
-          cp site/index.html site/style.css site/copy.js public/
+          cp site/index.html site/style.css site/copy.js site/diagram.png site/health.png site/restore.png public/
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: public/

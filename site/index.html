@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="description" content="Split a plain PostgreSQL dump into SQL files, explore relationships and prepare restore scripts on your own computer.">
   <title>PGSplit · Local PostgreSQL dump splitter</title>
   <link rel="stylesheet" href="./style.css">
@@ -22,17 +22,18 @@
       PGSplit
     </strong>
     <nav aria-label="Resources">
-      <a href="https://github.com/Abhishek0918/PG-Dump-Splitter#readme">Docs</a>
+      <a href="#install">Install</a>
+      <a href="#guide">Guide</a>
       <a href="https://github.com/Abhishek0918/PG-Dump-Splitter">GitHub ↗</a>
     </nav>
   </header>
   <main>
     <section class="intro" aria-labelledby="title">
       <div>
-        <p class="label">PostgreSQL · Local workspace</p>
-        <h1 id="title">One SQL dump.<br><span>A schema you<br>can explore.</span></h1>
-        <p>Turn a plain-text PostgreSQL dump into individual SQL files. Trace relationships and review restore scripts without connecting to a live database.</p>
-        <a class="primary" href="#install">Run with Docker <span aria-hidden="true">↓</span></a>
+        <a class="release" href="https://github.com/Abhishek0918/PG-Dump-Splitter/releases/tag/v2.2.0">v2.2.0 · First stable release ↗</a>
+        <h1 id="title">Explore your<br><span>PostgreSQL<br>dump.</span></h1>
+        <p>Turn a plain-text PostgreSQL dump into individual SQL files. Trace relationships and plan a restore on your machine. Your SQL stays local.</p>
+        <a class="primary" href="#install">Run with Docker <span aria-hidden="true">↓</span></a><a class="secondary" href="#guide">See the walkthrough →</a>
       </div>
       <figure aria-label="In the example bookshop schema, each order links to a customer and notes link to orders.">
         <div class="map" aria-hidden="true">
@@ -47,32 +48,93 @@
         <figcaption>bookshop.sql <span>3 tables · 2 relationships</span></figcaption>
       </figure>
     </section>
+
     <section id="install" aria-labelledby="start">
       <div>
-        <h2 id="start">Start a local workspace</h2>
-        <p>Install Git and Docker with Compose v2. Run these commands in a terminal with Docker running.</p>
+        <p class="label">01 / Install</p>
+        <h2 id="start">Start with Docker</h2>
+        <p>Use Docker Engine on Linux amd64 or Docker Desktop with compatible Linux containers. Start Docker and paste the command into PowerShell or your terminal.</p>
+        <a href="https://github.com/Abhishek0918/PG-Dump-Splitter/releases/tag/v2.2.0">Download release files ↗</a>
       </div>
       <div class="terminal">
-        <div class="bar">Build from source <button hidden type="button">Copy commands</button></div>
-        <pre><code>git clone https://github.com/Abhishek0918/PG-Dump-Splitter.git
-cd PG-Dump-Splitter
-docker compose up --build -d --wait</code></pre>
+        <div class="bar">Docker · v2.2.0 <button hidden type="button">Copy command</button></div>
+        <pre><code>docker run -d --name pgsplit --restart unless-stopped --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:8091:8091 -v pgsplit-data:/app/var ghcr.io/abhishek0918/pg-dump-splitter:2.2.0</code></pre>
         <div role="status"></div>
       </div>
+      <p>Wait for <code>docker ps</code> to show <strong>healthy</strong>. Open <a href="http://127.0.0.1:8091">127.0.0.1:8091</a>, select <strong>Sign up</strong>, enter your name, email and password, then choose <strong>Create Account</strong>. The account lives on your machine.</p>
       <details>
-        <summary>Use a prebuilt Docker image</summary>
-        <p>Check the <a href="https://github.com/Abhishek0918/PG-Dump-Splitter/releases">release notes</a> for a public Linux AMD64 image first. Run this command instead of building from source. It uses a separate data volume.</p>
+        <summary>Docker Compose and offline installation</summary>
+        <p>Choose one installation method. Download the <a href="https://github.com/Abhishek0918/PG-Dump-Splitter/releases/tag/v2.2.0">five release assets</a> together. On Linux run <code>sha256sum -c SHA256SUMS</code>. On Windows compare <code>Get-FileHash -Algorithm SHA256 ./*</code> with the listed hashes.</p>
         <div class="terminal">
-          <div class="bar">After image publication <button hidden type="button">Copy command</button></div>
-          <pre><code>docker run -d --name pgsplit --restart unless-stopped --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:8091:8091 -v pgsplit-data:/app/var ghcr.io/abhishek0918/pg-dump-splitter:latest</code></pre>
+          <div class="bar">Compose · online <button hidden type="button">Copy command</button></div>
+          <pre><code>docker compose -f compose.release.yaml up -d --wait</code></pre>
           <div role="status"></div>
         </div>
+        <p>Compose uses a separate volume and pulls by digest. Stop it with <code>docker compose -f compose.release.yaml down</code>. Keep the directory and volume for your next start.</p>
+        <p>For an offline machine, transfer the verified archive, run <code>docker load -i pgsplit-linux-amd64.tar.gz</code>, then use the versioned Docker command above.</p>
       </details>
-      <p>Open <a href="http://127.0.0.1:8091">127.0.0.1:8091</a> and create a local account. Choose <strong>Try sample dump</strong>, then <strong>Process Dump</strong> to explore the bookshop example.</p>
+    </section>
+    <section id="guide" aria-labelledby="tour">
+      <p class="label">02 / Guided example</p>
+      <h2 id="tour">Follow an order through the bookshop</h2>
+      <p>On Home, choose <strong>Try sample dump</strong> and then <strong>Process Dump</strong>. Use these three views to explore the sample. Open any screenshot at full size for a closer look.</p>
+      <div class="tour">
+        <div class="choices" role="group" aria-label="Workspace screenshots"></div>
+        <article id="diagram">
+          <h3>Trace a foreign key</h3><p>In ERD, focus shop.orders and follow customer_id to shop.customers. Choose Inspect SQL to read the definition.</p>
+          <a href="./diagram.png"><img src="./diagram.png" width="1440" height="900" alt="Bookshop table relationships with shop.orders selected"></a>
+        </article>
+        <article id="health">
+          <h3>Review schema health</h3><p>Filter Schema Health for critical findings. The notes table lacks a primary key. Inspect its SQL before choosing a key.</p>
+          <a href="./health.png"><img src="./health.png" width="1440" height="900" alt="Schema Health report listing issues in the bookshop sample"></a>
+        </article>
+        <article id="restore">
+          <h3>Preview the restore</h3><p>Open Restore Planner, choose Preview Script and review the order. Select Download Restore ZIP and keep all folders together.</p>
+          <a href="./restore.png"><img src="./restore.png" width="1440" height="900" alt="Restore Planner with the generated SQL preview"></a>
+        </article>
+
+      </div>
+    </section>
+    <section class="manual" aria-labelledby="files">
+      <div><p class="label">03 / Usage guide</p><h2 id="files">Work with your data</h2>
+      <p>Plain SQL · UTF-8 · 25 MiB per upload</p>
+      <a href="https://github.com/Abhishek0918/PG-Dump-Splitter#command-line">CLI for larger files ↗</a></div>
+      <div>
+        <details open>
+          <summary>Create and upload a dump</summary>
+          <p>With PostgreSQL client tools installed, replace <code>mydb</code> with your database name. Skip this command if you already have plain SQL.</p>
+          <div class="terminal">
+            <div class="bar">pg_dump <button hidden type="button">Copy command</button></div>
+            <pre><code>pg_dump --format=plain --encoding=UTF8 --no-owner --file=mydb.sql mydb</code></pre>
+            <div role="status"></div>
+          </div>
+          <p>Choose <strong>New split</strong>, drop the .sql file and select <strong>Process Dump</strong>. Decompress compressed files first. Convert custom, directory or tar archives with <code>pg_restore --file=mydb.sql archive</code>.</p>
+        </details>
+        <details><summary>Search, compare and export</summary>
+          <p>Search the Navigator for an object and open SQL Preview. Filter Dependency Graph to find references. To compare schemas, process two dumps and select the earlier and later jobs in Compare. Row data is excluded.</p>
+          <p>Use Download to save the split files and manifests. Export the ERD as SVG for documentation. Open Home to search job history or delete completed jobs. Save results before the 24-hour retention window ends.</p>
+        </details>
+        <details><summary>Test a restore safely</summary>
+          <p>Review the SQL, roles and extensions. Only run trusted code on an isolated PostgreSQL test server. Extract the complete ZIP, confirm your PostgreSQL connection settings and run these commands from the bundle root.</p>
+          <pre><code>createdb pgsplit_demo
+psql -X -v ON_ERROR_STOP=1 -d pgsplit_demo -f restore/full_restore.sql</code></pre>
+          <p>Check the restored tables and row counts. Use one script per empty target. Running combined_restore.sql as well can duplicate objects. <a href="https://github.com/Abhishek0918/PG-Dump-Splitter#restore-a-dump">See the verification example</a>.</p>
+        </details>
+        <details><summary>Keep your workspace private</summary>
+          <p>Registration is open locally. Keep the 127.0.0.1 binding. Use <code>docker stop pgsplit</code> and <code>docker start pgsplit</code> to resume without recreating the container. Back up the stopped pgsplit-data volume before upgrading. For a team, follow the <a href="https://github.com/Abhishek0918/PG-Dump-Splitter/blob/main/docs/operations.md">private HTTPS guide</a>.</p>
+        </details>
+        <details><summary>Troubleshoot a failed start or upload</summary>
+          <p>Check <code>docker logs --tail 100 pgsplit</code>. If port 8091 is busy, use <code>127.0.0.1:8093:8091</code> and open port 8093. For upload failures, check encoding, size, free disk space and the job console. Retry once the queue has room.</p>
+          <a href="https://github.com/Abhishek0918/PG-Dump-Splitter#troubleshooting">Troubleshooting and source setup ↗</a>
+        </details>
+      </div>
     </section>
   </main>
-  <footer>
-    <p>Keep the local port private. Registration is open on your computer. For a shared server, follow the <a href="https://github.com/Abhishek0918/PG-Dump-Splitter/blob/main/docs/operations.md">private deployment guide</a>.</p>
+  <footer><strong>PGSplit · v2.2.0</strong>
+    <a href="https://github.com/Abhishek0918/PG-Dump-Splitter/blob/main/LICENSE">Apache 2.0</a>
+    <a href="https://github.com/Abhishek0918/PG-Dump-Splitter#readme">Documentation</a>
+    <a href="https://github.com/Abhishek0918/PG-Dump-Splitter/issues">Issues</a>
+    <a href="https://github.com/Abhishek0918/PG-Dump-Splitter/blob/main/SECURITY.md">Security</a>
   </footer>
 </body>
 </html>

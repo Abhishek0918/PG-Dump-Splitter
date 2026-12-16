@@ -1,61 +1,103 @@
 # PGSplit · PostgreSQL Dump Splitter
 
-[![CI](https://github.com/Abhishek0918/PG-Dump-Splitter/actions/workflows/ci.yml/badge.svg)](https://github.com/Abhishek0918/PG-Dump-Splitter/actions/workflows/ci.yml)
+[![CI](https://github.com/Abhishek0918/PG-Dump-Splitter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Abhishek0918/PG-Dump-Splitter/actions/workflows/ci.yml)
+[![Stable release](https://img.shields.io/badge/stable-v2.2.0-00776b)](https://github.com/Abhishek0918/PG-Dump-Splitter/releases/tag/v2.2.0)
+[![License](https://img.shields.io/badge/license-Apache--2.0-245071)](LICENSE)
 
-PGSplit turns a plain-text PostgreSQL dump into **one SQL file per object**, a searchable schema map, and scripts for restoring the database. Inspect the dump locally without connecting to the source database or running its SQL.
+**Explore a PostgreSQL dump without running its SQL.** PGSplit splits a plain-text dump into individual SQL files, maps table relationships and prepares restore scripts. Your files stay on the computer running the app.
 
-[Docker quick start](#docker-quick-start) · [CLI](#command-line) · [Restore a dump](#restore-a-dump) · [Development](#development) · [Troubleshooting](#troubleshooting)
+[Website](https://abhishek0918.github.io/PG-Dump-Splitter/) · [Install](#docker-quick-start) · [Walkthrough](#usage-guide) · [CLI](#command-line) · [Restore](#restore-a-dump) · [Troubleshooting](#troubleshooting)
 
-![PGSplit displaying the bookshop schema, with orders linked to customers and notes linked to orders](docs/images/bookshop-erd.png)
-
-## Choose a deployment
-
-- **Local workspace** uses the quick start below. Registration is open on loopback.
-- **Private self-hosted MVP** uses the [production runbook](docs/operations.md). It has a separate volume, operator-managed accounts, HTTPS, cookie sessions, quotas and offline recovery. Use a single host with trusted users.
-
-PGSplit is licensed under [Apache 2.0](LICENSE). See [third-party terms](THIRD_PARTY.md) and the [project website](https://abhishek0918.github.io/PG-Dump-Splitter/).
-
-## GitHub distribution
-
-The [MVP plan](docs/product-improvement-plan.md) keeps SQL processing on your machine. [GitHub Releases](https://github.com/Abhishek0918/PG-Dump-Splitter/releases/latest) provides checksums and a Compose file pinned to the published image digest. See the [maintainer release guide](docs/release.md).
-
-On Linux amd64 or Docker Desktop with compatible Linux containers, start the public image with Docker. For offline use, download the release assets, verify SHA256SUMS, run `docker load -i pgsplit-linux-amd64.tar.gz` and replace `:latest` below with the loaded version tag (for example `:2.2.0`).
-
-```sh
-docker run -d --name pgsplit --restart unless-stopped --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:8091:8091 -v pgsplit-data:/app/var ghcr.io/abhishek0918/pg-dump-splitter:latest
-```
-
-Open [localhost:8091](http://localhost:8091). This command creates a separate local data volume. Keep the loopback binding because local registration is open. Use `docker stop pgsplit` and `docker start pgsplit` to stop and resume. Back up the volume before upgrading.
+![PGSplit 2.2.0 showing the orders table between customers and notes in the bookshop sample](site/diagram.png)
 
 ## Docker quick start
 
-Install Git and Docker with Compose v2 or later. On Windows, start Docker Desktop in Linux container mode. The image includes Python and the compiled web interface.
+**[v2.2.0](https://github.com/Abhishek0918/PG-Dump-Splitter/releases/tag/v2.2.0) is the first stable release.** Install Docker Engine on Linux amd64 or use Docker Desktop with compatible Linux containers. Start Docker, then paste this single line into PowerShell or a shell. No registry sign-in, source checkout or local PostgreSQL server is required.
 
 ```sh
-git clone https://github.com/Abhishek0918/PG-Dump-Splitter.git
+docker run -d --name pgsplit --restart unless-stopped --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:8091:8091 -v pgsplit-data:/app/var ghcr.io/abhishek0918/pg-dump-splitter:2.2.0
+```
+
+1. Wait for `docker ps --filter name=pgsplit` to show `healthy`.
+2. Open **[127.0.0.1:8091](http://127.0.0.1:8091)**. Choose **Sign up**, enter a name, email and password, then **Create Account**. This is a local account.
+3. Select **Try sample dump** → **Process Dump**. The synthetic bookshop example has three tables and two relationships.
+
+Keep the loopback address because registration is open. For a shared host, follow the [private HTTPS runbook](docs/operations.md) for operator-managed accounts, quotas and backups.
+
+| Manage this container | Command |
+| --- | --- |
+| Check readiness | `docker ps --filter name=pgsplit` |
+| Inspect startup problems | `docker logs --tail 100 pgsplit` |
+| Stop or resume | `docker stop pgsplit` · `docker start pgsplit` |
+| Remove after stopping, keeping data | `docker rm pgsplit` |
+
+The `pgsplit-data` volume stores your workspace. Start an existing container instead of repeating `docker run`. Before upgrading, back up the stopped volume, review release notes and recreate the container with the new version and the same volume. Keep a compatible backup for rollback.
+
+### Alternative installations
+
+Choose **one** method per workspace. Compose uses its own project volume. All examples use port 8091.
+
+<details>
+<summary>Docker Compose or offline installation</summary>
+
+Download `compose.release.yaml`, `pgsplit-linux-amd64.tar.gz`, `LICENSE`, `THIRD-PARTY.txt` and `SHA256SUMS` from [v2.2.0](https://github.com/Abhishek0918/PG-Dump-Splitter/releases/tag/v2.2.0) into one directory. Verify the files there with `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows, compare `Get-FileHash -Algorithm SHA256 ./*` against the listed hashes.
+
+**Compose with network access** uses a registry image pinned by digest.
+
+```sh
+docker compose -f compose.release.yaml up -d --wait
+docker compose -f compose.release.yaml ps
+```
+
+Stop it with `docker compose -f compose.release.yaml down`. Keep the same project directory to reuse the volume.
+
+**Offline** — transfer the verified archive and load it on the target machine.
+
+```sh
+docker load -i pgsplit-linux-amd64.tar.gz
+```
+
+Then run the versioned `docker run` command above. Docker will use the loaded image.
+
+</details>
+
+<details>
+<summary>Build the stable release from source</summary>
+
+Install Git and Docker Compose v2. Omit `--branch v2.2.0` to work on the latest main branch.
+
+```sh
+git clone --branch v2.2.0 https://github.com/Abhishek0918/PG-Dump-Splitter.git
 cd PG-Dump-Splitter
 docker compose up --build -d --wait
 docker compose ps
 ```
 
-When the service reports `healthy`, open **[PGSplit at localhost:8091](http://127.0.0.1:8091)** and create a workspace account.
+</details>
 
-### Explore the bookshop sample
+## Usage guide
 
-1. Select **Try sample dump** on Home, then **Process Dump**. The example uses synthetic data.
-2. Open **ERD** and select `shop.orders`. Follow its foreign key to `shop.customers` or choose **Inspect SQL** to read the table definition.
-3. Open **Schema Health** and filter by critical findings. The `shop.notes` table deliberately lacks a primary key. Inspect its columns before choosing a key.
-4. In **Restore Planner**, preview the full script and download the ZIP. Keep its directory structure intact when extracting it.
+### Follow the sample from schema to restore
+
+1. In **ERD**, focus `shop.orders`. Follow `customer_id` to `shop.customers` and select **Inspect SQL** to read its definition.
+2. In **Dependency Graph**, filter for `notes`. Open the matching object to see how it references orders.
+3. In **Schema Health**, filter for critical findings. The sample's `shop.notes` lacks a primary key. Inspect the SQL before deciding whether a proposed key is appropriate.
+4. In **Restore Planner**, select **Preview Script** and review order and prerequisites. Choose **Download Restore ZIP** and extract the whole archive. Use **Download** in the workspace for the split bundle.
+5. Return to **Home** to search recent jobs. Reopen the job or delete it after saving the artifacts you need.
+
+| Schema Health | Restore Planner |
+| --- | --- |
+| [![Health findings for the bookshop schema](site/health.png)](site/health.png) | [![Preview of the generated restore script](site/restore.png)](site/restore.png) |
 
 ### Use your own database
 
-Choose **New split** and drop a UTF-8, plain-text `.sql` file into the upload area. To create one, run the following with PostgreSQL client tools installed, replacing `mydb` with your database name.
+Choose **New split** and drop a UTF-8, plain-text `.sql` file into the upload area, then select **Process Dump**. To create one, run the following with PostgreSQL client tools installed, replacing `mydb` with your database name.
 
 ```sh
 pg_dump --format=plain --encoding=UTF8 --no-owner --file=mydb.sql mydb
 ```
 
-Custom, directory, tar and compressed archives need conversion or decompression before upload. Renaming an archive to `.sql` does not convert it.
+For custom, directory or tar archives, use `pg_restore --file=mydb.sql archive` with the archive path. Decompress gzipped SQL before uploading. Renaming an archive to `.sql` does not convert it.
 
 | Task | Where to go |
 | --- | --- |
@@ -79,7 +121,9 @@ The [Compose service](compose.yaml) binds to `127.0.0.1:8091`. It stores account
 Download important results before they expire. Deleting a finished job removes its managed files early. Cancel a running job before deleting it. After an unexpected restart, interrupted jobs are marked failed and can be retried.
 
 > [!WARNING]
-> Keep this configuration local. Registration is open, and uploads and generated archives may contain sensitive data. Use one application process per volume. Review the [hosted release plan](docs/hosted-release.md) before exposing the service to other users.
+> Keep this configuration local. Registration is open, and uploads and generated archives may contain sensitive data. Use one application process per volume. For shared use, follow the [operations guide](docs/operations.md).
+
+For a build from the source checkout, use these Compose commands.
 
 | Operation | Command |
 | --- | --- |
@@ -92,7 +136,7 @@ Download important results before they expire. Deleting a finished job removes i
 
 ## Command line
 
-Use the CLI for scripted processing or files above the web upload limit. It requires Python 3.12 or later. Run these commands from the repository root.
+Use the CLI for scripted processing or files above the web upload limit. It requires Python 3.12 or later. Clone the [repository](https://github.com/Abhishek0918/PG-Dump-Splitter) and run these commands from its root.
 
 **Windows PowerShell**
 
@@ -234,9 +278,13 @@ The script starts a temporary PostgreSQL cluster and compares the original fixtu
 | Symptom | What to check |
 | --- | --- |
 | Docker cannot connect to the engine | Start Docker Desktop and confirm `docker version` lists a server. On Windows, restart if you just enabled WSL 2. |
-| Port 8091 is occupied | Stop the native API or the existing Compose service before starting the other one. |
+| Port 8091 is occupied | Use `-p 127.0.0.1:8093:8091` with Docker and open port 8093. |
 | The UI is missing or outdated | Rebuild with `docker compose up --build -d --wait`. For native development, use Vite on port 5173. |
 | An upload fails | Check the size, UTF-8 encoding, available disk space and queue capacity. Make sure each `COPY ... FROM stdin` block ends with `\.` on its own line. |
 | Jobs disappeared | Check the signed-in account, storage volume and retention window. Docker and native development use separate stores. |
 
-For implementation details, see the [architecture notes](docs/architecture.md). The [release plan](docs/hosted-release.md) tracks work toward hosted deployment.
+## Project resources
+
+[Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Release process](docs/release.md) · [Report an issue](https://github.com/Abhishek0918/PG-Dump-Splitter/issues)
+
+PGSplit is licensed under [Apache 2.0](LICENSE). See [third-party terms](THIRD_PARTY.md) and the [v2.2.0 dependency notices](https://github.com/Abhishek0918/PG-Dump-Splitter/releases/download/v2.2.0/THIRD-PARTY.txt).
