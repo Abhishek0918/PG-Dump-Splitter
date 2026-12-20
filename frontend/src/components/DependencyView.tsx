@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { ErdView } from "./ErdView";
+import { useMemo, useState } from "react";
 import type { VisualizationPayload } from "../types";
 import { formatCount, iconText } from "../utils";
 import { Metric } from "./Metric";
@@ -21,14 +22,12 @@ function buildFkDependencyTree(relationships: ErdRelationship[], filter: string)
       return;
     }
     const children = parents.get(parent) || [];
-    if (!children.some((item) => item.table === child && item.constraint === relationship.constraint_name)) {
-      children.push({
+    children.push({
         table: child,
         columns: relationship.source_columns || [],
         targetColumns: relationship.target_columns || [],
         constraint: relationship.constraint_name,
-      });
-    }
+    });
     parents.set(parent, children);
   });
   const rows = [...parents.entries()]
@@ -97,11 +96,35 @@ function summarizeDependencies(dependencies: string[]): string {
 }
 
 export function DependencyView({ visualization, filter, onSelect }: { onSelect:(id:string)=>void; visualization: VisualizationPayload | null; filter: string }) {
+  const [objectMode, setObjectMode] = useState(false);
   const [query, setQuery] = useState("");
   const [objectType, setObjectType] = useState("views");
   const relationships = visualization?.erd?.relationships || [];
-  const tableTree = buildFkDependencyTree(relationships, query || filter);
-  const dependentObjects = buildDependentObjects(visualization, objectType, query || filter);
+  const tableTree = useMemo(() => buildFkDependencyTree(relationships, query || filter), [relationships, query, filter]);
+  const dependentObjects = useMemo(() => buildDependentObjects(visualization, objectType, query || filter), [visualization, objectType, query, filter]);
+  const hierarchy = useMemo(() => {
+    if (objectMode) {
+      const graph = visualization?.dependency_graph;
+      const nodes = new Map((graph?.nodes || []).map(node => [node.id, node]));
+      const text = (query || filter).trim().toLowerCase();
+      const edges = (graph?.edges || []).filter(e => nodes.has(e.source) &&
+        nodes.get(e.target)?.type === objectType &&
+        (!text || e.source.toLowerCase().includes(text) || e.target.toLowerCase().includes(text)));
+      const ids = new Set(edges.flatMap(e => [e.source, e.target]));
+      return {erd: {
+        tables: [...ids].map(id => {
+          const node = nodes.get(id)!;
+          return {id, label:node.label || id, schema:node.schema, columns:[{name:node.type || "object"}]};
+        }),
+        relationships: edges.map(e => ({source_table:e.target, target_table:e.source})),
+      }};
+    }
+    const ids = new Set(tableTree.parents.flatMap(row => [row.table, ...row.children.map(c=>c.table)]));
+    return {erd: {
+      tables: visualization?.erd?.tables?.filter(t=>ids.has(t.id)),
+      relationships: relationships.filter(r=>ids.has(r.source_table) && ids.has(r.target_table))
+    }};
+  }, [tableTree, visualization, relationships, query, filter, objectType, objectMode]);
   const objectTypes = ["functions", "views", "constraints", "indexes", "triggers", "materialized_views", "policies", "sequences"];
 
   if (!visualization) {
@@ -111,6 +134,16 @@ export function DependencyView({ visualization, filter, onSelect }: { onSelect:(
   return (
     <div className="diagram-wrap dependency-diagram-wrap">
       <input type="search" aria-label="Filter dependencies" placeholder="Filter by table, column or constraint" value={query} onChange={e=>setQuery(e.target.value)}/>
+      <div className="graph-scope">
+        <button className="tool-button" aria-pressed={!objectMode} onClick={()=>setObjectMode(false)}>Foreign keys</button>
+        <button className="tool-button" aria-pressed={objectMode} onClick={()=>setObjectMode(true)}>Object dependencies</button>
+        {objectMode && <select aria-label="Graph object type" value={objectType} onChange={e=>setObjectType(e.target.value)}>
+          {objectTypes.map(type=><option key={type} value={type}>{type.replace("_"," ")}</option>)}
+        </select>}
+      </div>
+      {hierarchy.erd.tables?.length
+        ? <ErdView key={objectMode ? objectType : "fk"} objects={objectMode} directed visualization={hierarchy} onSelect={onSelect}/>
+        : <p role="status">No matching connections in this dump. Try another filter or dependency type.</p>}
       <div className="viz-stat-row">
         <Metric label="Parent Tables" value={formatCount(tableTree.parentCount)} />
         <Metric label="Dependent Tables" value={formatCount(tableTree.dependentTableCount)} />
@@ -126,20 +159,19 @@ export function DependencyView({ visualization, filter, onSelect }: { onSelect:(
           </div>
           {tableTree.parents.length ? (
             <div className="dependency-tree">
-              {tableTree.parents.slice(0, 80).map((parent) => (
+              {tableTree.parents.map((parent) => (
                 <article className="dependency-parent" key={parent.table}>
                   <div className="dependency-parent-head">
                     <button className="object-link" onClick={()=>onSelect(parent.table)}>{parent.table}</button>
                     <span>{formatCount(parent.children.length)} child tables</span>
                   </div>
                   <div className="dependency-children">
-                    {parent.children.slice(0, 24).map((child) => (
-                      <div className="dependency-child" key={`${parent.table}-${child.table}`}>
+                    {parent.children.map((child, index) => (
+                      <div className="dependency-child" key={`${parent.table}-${child.table}-${index}`}>
                         <button className="object-link" onClick={()=>onSelect(child.table)}>{child.table}</button>
                         <small>{child.columns.join(", ") || "FK"} -&gt; {child.targetColumns.join(", ") || "PK"}</small>
                       </div>
                     ))}
-                    {parent.children.length > 24 && <div className="dependency-more">+{parent.children.length - 24} more child tables</div>}
                   </div>
                 </article>
               ))}

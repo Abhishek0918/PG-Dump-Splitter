@@ -173,3 +173,21 @@ summary,.object-link {font-weight:650;color:var(--accent)}
  .health-counts {grid-column:1/-1}
  .jobs-toolbar,.restore-controls {flex-wrap:wrap}
 }
+
+.graph-scope,.graph-selection {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0;font-size:.86rem}
+.graph-scope select {max-width:min(320px,100%);width:auto}
+.graph-selection {max-height:118px;overflow:auto}
+.erd-canvas-container .svg-canvas {background:radial-gradient(circle,color-mix(in srgb,var(--accent) 30%,transparent) 1px,transparent 1.5px) 0 0/18px 18px,var(--surface-2);touch-action:none}
+.erd-svg .erd-link {stroke:var(--accent);stroke-width:2.5;opacity:.85}
+.graph-port {fill:var(--accent)}
+.edge-muted {opacity:.15}
+.erd-svg .erd-table-head {fill:color-mix(in srgb,var(--surface) 90%,var(--accent));rx:10px}
+.erd-svg .erd-table-title {fill:var(--accent);font-size:14px}
+.erd-svg .erd-schema-badge {fill:var(--muted)}
+.erd-svg .erd-table-box {stroke:var(--line-strong);filter:none}
+.erd-svg .erd-column {font:600 12px Consolas,monospace}
+.erd-svg .erd-badge-fk {fill:var(--accent)}
+.erd-svg .erd-table-node {cursor:pointer}
+.dependency-diagram-wrap .erd-diagram-wrap {padding:0;border:none}
+.graph-scope button[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+.erd-svg .erd-link:hover {stroke-width:4;opacity:1}

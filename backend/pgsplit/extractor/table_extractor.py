@@ -16,8 +16,7 @@ REFERENCE_RE = re.compile(
 def extract_table_metadata(obj: DumpObject) -> dict[str, Any]:
     statement = obj.statement or ""
     body = _extract_table_body(statement)
-    if not body:
-        return {"columns": [], "primary_key": [], "foreign_keys": []}
+    parents = re.search(r"\)\s*INHERITS\s*\(([^)]+)\)", statement, re.IGNORECASE)
 
     entries = _split_top_level(body)
     columns: list[dict[str, Any]] = []
@@ -68,12 +67,15 @@ def extract_table_metadata(obj: DumpObject) -> dict[str, Any]:
 
     return {
         "columns": columns,
+        "inherits": [_normalize_qualified(name) for name in parents[1].split(",")] if parents else [],
         "primary_key": primary_key,
         "foreign_keys": _dedupe_foreign_keys(foreign_keys),
     }
 
 
 def _extract_table_body(statement: str) -> str:
+    # pg_dump section headings can contain parentheses before the table DDL.
+    statement = re.sub(r"\A(?:\s+|--[^\n]*(?:\n|$)|/\*.*?\*/)*", "", statement, flags=re.DOTALL)
     start = statement.find("(")
     if start == -1:
         return ""
@@ -140,6 +142,8 @@ def _parse_constraint_entry(entry: str) -> dict[str, Any] | None:
         if name_match:
             constraint_name = _clean_identifier(name_match.group("name"))
 
+    if re.match(r"^(?:CHECK|UNIQUE|EXCLUDE|LIKE)\b", normalized, re.IGNORECASE):
+        return {"type": "other"}
     pk_match = re.search(r"\bPRIMARY\s+KEY\s*\((?P<columns>[^)]+)\)", normalized, re.IGNORECASE)
     if pk_match:
         return {

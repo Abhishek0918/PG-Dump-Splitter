@@ -9,6 +9,7 @@ COPY_START_RE = re.compile(r"^\s*COPY\s+.+\s+FROM\s+stdin;\s*$", re.IGNORECASE)
 DOLLAR_TAG_RE = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
 LINE_COMMENT_ONLY_RE = re.compile(r"(?m)^\s*--.*$")
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+SQL_BOUNDARY = re.compile(r"""['"$;]|--|/\*""")
 
 
 @dataclass(slots=True)
@@ -58,6 +59,30 @@ def stream_sql_statements(lines: Iterable[str], payload: TextIO | None = None, c
 
         i = 0
         while i < len(line):
+            # Most characters cannot change lexical state. Copy each run
+            # together, leaving delimiters to the state transitions below.
+            if dollar_tag is not None:
+                end = line.find(dollar_tag, i)
+                if end < 0:
+                    append_text(line[i:], line_number)
+                    break
+                i_end = end + len(dollar_tag)
+                append_text(line[i:i_end], line_number)
+                i = i_end
+                dollar_tag = None
+                continue
+            if not block_comment_depth:
+                if in_single_quote or in_double_quote:
+                    end = line.find("'" if in_single_quote else '"', i)
+                else:
+                    boundary = SQL_BOUNDARY.search(line, i)
+                    end = boundary.start() if boundary else -1
+                if end < 0:
+                    append_text(line[i:], line_number)
+                    break
+                if end > i:
+                    append_text(line[i:end], line_number)
+                    i = end
             char = line[i]
             nxt = line[i + 1] if i + 1 < len(line) else ""
 
@@ -71,16 +96,6 @@ def stream_sql_statements(lines: Iterable[str], payload: TextIO | None = None, c
                     append_text(line[i : i + 2], line_number)
                     block_comment_depth += 1
                     i += 2
-                    continue
-                append_text(char, line_number)
-                i += 1
-                continue
-
-            if dollar_tag is not None:
-                if line.startswith(dollar_tag, i):
-                    append_text(dollar_tag, line_number)
-                    i += len(dollar_tag)
-                    dollar_tag = None
                     continue
                 append_text(char, line_number)
                 i += 1

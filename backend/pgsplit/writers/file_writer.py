@@ -52,14 +52,33 @@ def _safe_object_name(obj: DumpObject) -> str:
 class SplitFileWriter:
     def __init__(self, config: SplitterConfig) -> None:
         self.config = config
+        self._next_suffix: dict[Path, int] = {}
 
     def write(self, output_root: Path, obj: DumpObject) -> Path:
         target = self._resolve_target(output_root, obj)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target = self._deduplicate_path(target)
-        target.write_text(obj.statement.rstrip() + "\n", encoding="utf-8")
-        obj.path = str(target.relative_to(output_root)).replace("\\", "/")
-        return target
+        # A split only adds files. Resume at the first untried suffix, but
+        # reserve each path exclusively in case another name maps to it.
+        index = self._next_suffix.get(target, 0)
+        created_parent = False
+        while True:
+            candidate = target if not index else target.with_name(f"{target.stem}__{index:03d}{target.suffix}")
+            try:
+                handle = candidate.open("x", encoding="utf-8")
+            except FileNotFoundError:
+                if created_parent:
+                    raise
+                target.parent.mkdir(parents=True, exist_ok=True)
+                created_parent = True
+                continue
+            except FileExistsError:
+                index += 1
+                continue
+            with handle:
+                handle.write(obj.statement.rstrip() + "\n")
+            if index:
+                self._next_suffix[target] = index + 1
+            obj.path = candidate.relative_to(output_root).as_posix()
+            return candidate
 
     def _resolve_target(self, output_root: Path, obj: DumpObject) -> Path:
         object_name = _safe_object_name(obj)
@@ -77,15 +96,3 @@ class SplitFileWriter:
             return output_root / self.config.schema_dirname / schema_name / obj.object_type.value / f"{object_name}.sql"
 
         return output_root / self.config.global_dirname / obj.object_type.value / f"{object_name}.sql"
-
-    def _deduplicate_path(self, target: Path) -> Path:
-        if not target.exists():
-            return target
-        stem = target.stem
-        suffix = target.suffix
-        index = 1
-        while True:
-            candidate = target.with_name(f"{stem}__{index:03d}{suffix}")
-            if not candidate.exists():
-                return candidate
-            index += 1

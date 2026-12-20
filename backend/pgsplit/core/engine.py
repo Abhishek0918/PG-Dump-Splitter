@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from tempfile import TemporaryFile
 
@@ -10,6 +11,7 @@ from pgsplit.dependency.fk_mapper import map_foreign_keys
 from pgsplit.dependency.graph_builder import DependencyGraph
 from pgsplit.dependency.restore_order import grouped_restore_order
 from pgsplit.models.metadata import DumpObject, SplitResult
+from pgsplit.models.object_types import ObjectType
 from pgsplit.core.output_tree import build_augmented_output_tree
 from pgsplit.parser.pg_dump_parser import PgDumpParser
 from pgsplit.restore.generator import RestoreScriptGenerator
@@ -26,7 +28,6 @@ class DumpSplitterEngine:
     def __init__(self, config: SplitterConfig) -> None:
         self.config = config
         self.parser = PgDumpParser(encoding=config.default_encoding)
-        self.file_writer = SplitFileWriter(config)
         self.folder_builder = FolderBuilder(config)
         self.manifest_writer = ManifestWriter(config)
         self.restore_generator = RestoreScriptGenerator(config)
@@ -43,6 +44,7 @@ class DumpSplitterEngine:
         self.folder_builder.build(output_root)
 
         graph = DependencyGraph()
+        file_writer = SplitFileWriter(self.config)
         result = SplitResult(output_root=output_root)
         file_size = max(dump_path.stat().st_size, 1)
         processed_bytes = 0
@@ -56,7 +58,7 @@ class DumpSplitterEngine:
         for index, parsed in enumerate(statements(), start=1):
             obj = parsed.dump_object
             processed_bytes += len(parsed.raw_text.encode(self.config.default_encoding, errors="replace"))
-            written = self.file_writer.write(output_root, obj)
+            written = file_writer.write(output_root, obj)
             if parsed.payload:
                 parsed.payload.seek(0)
                 with written.open("a", encoding="utf-8", newline="") as dest:
@@ -82,6 +84,7 @@ class DumpSplitterEngine:
                 )
 
         self._emit_progress(progress_callback, 78, "analyzing", "Building dependency graph", min(processed_bytes, file_size), len(result.objects))
+        _apply_table_keys(result.objects)
         topo_order = graph.topological_order()
         restore_plan = grouped_restore_order(result.objects, topo_order)
         fk_map = map_foreign_keys(result.objects)
@@ -164,3 +167,45 @@ class DumpSplitterEngine:
         if progress_callback is None:
             return
         progress_callback(percent, stage, current_step, processed_bytes, objects_processed)
+
+
+def _apply_table_keys(objects: list[DumpObject]) -> None:
+    """pg_dump normally emits key constraints after the table definitions."""
+    tables = {o.object_id: o.attributes for o in objects if o.object_type == ObjectType.TABLE}
+    # An inherited column is present on a child, but its parent's PK/FK
+    # constraints do not transfer. Resolve parents before applying ALTERs.
+    order = TopologicalSorter()
+    for name, table in tables.items():
+        order.add(name, *table.get("inherits", []))
+    try:
+        order.prepare()
+    except CycleError:
+        # Malformed dumps can still contain independent, valid hierarchies.
+        pass
+    while order.is_active():
+        for name in order.get_ready():
+            table = tables.get(name)
+            if table and table.get("inherits"):
+                columns = {}
+                for parent in table["inherits"]:
+                    for col in tables.get(parent, {}).get("columns", []):
+                        columns.setdefault(col["name"], dict(col, primary_key=False, foreign_key=False))
+                columns.update((col["name"], col) for col in table["columns"])
+                table["columns"] = list(columns.values())
+            order.done(name)
+    for obj in objects:
+        if obj.object_type != ObjectType.CONSTRAINT:
+            continue
+        attrs = obj.attributes
+        fk = attrs.get("foreign_key", {})
+        table = tables.get(attrs.get("pk_table") or fk.get("source_table"))
+        if table is None:
+            continue
+        primary = attrs.get("pk_columns", [])
+        if primary:
+            table["primary_key"] = primary
+        for column in table.get("columns", []):
+            if column["name"] in primary:
+                column.update(primary_key=True, not_null=True)
+            if column["name"] in fk.get("source_columns", []):
+                column["foreign_key"] = True

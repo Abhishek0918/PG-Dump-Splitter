@@ -104,7 +104,17 @@ class PgDumpParser:
         return f"{object_id}#{seen_ids[object_id]}"
 
 
+ALTER_PK_RE = re.compile(
+    rf"\bALTER\s+TABLE\s+(?:ONLY\s+)?(?P<table>{QUALIFIED_IDENT})\s+ADD\s+"
+    rf"(?:CONSTRAINT\s+(?:{IDENT})\s+)?PRIMARY\s+KEY\s*\((?P<columns>[^)]+)\)",
+    re.IGNORECASE,
+)
+
+
 def _extract_constraint_metadata(statement: str) -> dict[str, object]:
+    primary = ALTER_PK_RE.search(statement)
+    if primary:
+        return {"pk_table": _normalize_qualified(primary["table"]), "pk_columns": _parse_identifier_list(primary["columns"])}
     match = ALTER_FK_RE.search(statement)
     if not match:
         return {}

@@ -34,11 +34,21 @@ test("guided analysis, SQL navigation, export and restore", async ({page})=>{
   await button(page,"ERD").click();
   await expect(page.locator(".erd-table-node")).toHaveCount(3);
   await snapshot(page,"diagram");
+  const nodeX = async (id:string) => (await button(page,"Focus shop."+id).boundingBox())!.x;
+  expect(await nodeX("orders")).toBeGreaterThan(await nodeX("customers"));
+  expect(await nodeX("customers")).toEqual(await nodeX("notes"));
+  await expect(page.locator(".relationship-layer circle")).toHaveCount(4);
+  const svgDownload = page.waitForEvent("download");
+  await button(page,"Export SVG").click();
+  expect((await svgDownload).suggestedFilename()).toMatch(/\.svg$/);
   await button(page,"Focus shop.orders").press("Enter");
   await button(page,"References shop.customers").click();
   await button(page,"Inspect SQL").click();
   await expect(page.locator(".sql-preview")).toContainText("CREATE TABLE shop.customers");
   await button(page,"Dependency Graph").click();
+  await expect(page.getByLabel("Dependency hierarchy")).toBeVisible();
+  expect(await nodeX("customers")).toBeLessThan(await nodeX("orders"));
+  expect(await nodeX("orders")).toBeLessThan(await nodeX("notes"));
   await page.getByLabel("Filter dependencies").fill("notes");
   await page.locator(".dependency-child .object-link").first().click();
   await expect(page.locator(".sql-preview")).toContainText("shop.notes");
@@ -141,4 +151,27 @@ test("upload progress, cancellation and invalid dump recovery",async({page})=>{
   await expect(button(page,"Retry job")).toBeVisible();
   await button(page,"Retry job").click();
   await expect(page.locator(".job-row")).toHaveCount(2);
+});
+
+test("large ERD neighborhoods, cycles and object dependencies", async ({page})=>{
+  await register(page);
+  await button(page,"New split").click();
+  const sql = [
+    "CREATE TABLE shop.hub (id int PRIMARY KEY, parent int REFERENCES shop.hub(id));",
+    ...Array.from({length:105},(_,i)=>`CREATE TABLE shop.t${i} (link int REFERENCES shop.hub(id));`),
+    "CREATE VIEW shop.summary AS SELECT * FROM shop.hub;"
+  ].join("\n");
+  await page.locator("#file-drop-input").setInputFiles({name:"large.sql",mimeType:"text/plain",buffer:Buffer.from(sql)});
+  await button(page,"Process Dump").click();
+  await expect(page.locator(".next-steps")).toContainText("large");
+  await button(page,"ERD").click();
+  await expect(page.locator(".erd-table-node")).toHaveCount(4);
+  await button(page,"Next").click();
+  await button(page,"Show all matches").click();
+  await expect(page.locator(".erd-table-node")).toHaveCount(106);
+  await page.getByLabel("Find table or column").fill("shop.t104");
+  await expect(page.locator(".erd-table-node")).toHaveCount(2);
+  await button(page,"Dependency Graph").click();
+  await button(page,"Object dependencies").click();
+  await expect(button(page,"Focus shop.summary")).toBeVisible();
 });

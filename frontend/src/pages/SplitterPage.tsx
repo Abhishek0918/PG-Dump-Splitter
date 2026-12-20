@@ -495,7 +495,7 @@ export default function SplitterPage() {
                   placeholder="Search objects"
                 />
               </div>
-              <TreeView
+              <TreeView key={activeJobId + ":" + objectFilter}
                 node={filteredNavigatorTree}
                 selectedId={selectedObject?.object_id}
                 onSelect={selectObject}
@@ -695,7 +695,7 @@ export default function SplitterPage() {
 
           {activeView === "files" && (
             <section className="workbench-view active">
-              <TreeView
+              <TreeView key={activeJobId + ":" + objectFilter}
                 node={filteredOutputTree}
                 selectedId={selectedObject?.object_id}
                 onSelect={selectObject}

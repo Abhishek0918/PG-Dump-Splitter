@@ -1,69 +1,18 @@
-import { useState, useRef, useMemo, useCallback } from "react";
+import { useState, useRef, useMemo, useCallback, useLayoutEffect } from "react";
 import type { VisualizationPayload } from "../types";
 import { formatCount } from "../utils";
 import { Metric } from "./Metric";
 
-type ErdTable = NonNullable<NonNullable<VisualizationPayload["erd"]>["tables"]>[number];
-type ErdRelationship = NonNullable<NonNullable<VisualizationPayload["erd"]>["relationships"]>[number];
-type DiagramPosition = { x: number; y: number; width: number; height: number; schema: string };
-type SchemaLane = { schema: string; x: number; y: number; width: number; height: number; count: number };
-
-function buildErdLayout(tables: ErdTable[], expanded: boolean): { width: number; height: number; positions: Map<string, DiagramPosition>; lanes: SchemaLane[] } {
-  const cardWidth = 320;
-  const baseHeight = 96;
-  const rowGap = 56;
-  const columnGap = 64;
-  const columns = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(Math.max(tables.length, 1)))));
-  const positions = new Map<string, DiagramPosition>();
-
-  const lanes: SchemaLane[] = [];
-  let y = 44;
-  const groups = new Map<string, ErdTable[]>();
-  for (const table of tables) {
-    const schema = table.schema || "public";
-    if (!groups.has(schema)) groups.set(schema, []);
-    groups.get(schema)!.push(table);
-  }
-  for (const [schema, group] of groups) {
-    const start = y;
-    for (let i=0; i<group.length; i+=columns) {
-      let tallest = 0;
-      group.slice(i, i+columns).forEach((table, col) => {
-        const count = table.columns?.length || 0;
-        const shown = expanded ? count : Math.min(count, 8);
-        const height = Math.max(baseHeight, 66 + shown * 26 + (count>shown ? 22 : 0));
-        positions.set(table.id, {x: 36 + col * (cardWidth + columnGap), y, width:cardWidth, height, schema});
-        tallest = Math.max(tallest, height);
-      });
-      y += tallest + rowGap;
-    }
-    lanes.push({schema, x:18, y:start-30, width:36+Math.min(group.length,columns)*(cardWidth+columnGap)-columnGap,
-                height:y-start-rowGap+48, count:group.length});
-    y+=24;
-  }
-  return {width: 110 + columns * cardWidth + (columns-1)*columnGap, height: y, positions, lanes};
-}
-
-function connectorPath(source: DiagramPosition, target: DiagramPosition, index: number): string {
-  const sourceX = source.x > target.x ? source.x : source.x + source.width;
-  const sourceY = source.y + 36 + (index % 4) * 8;
-  const targetX = source.x > target.x ? target.x + target.width : target.x;
-  const targetY = target.y + 36 + (index % 4) * 8;
-  const midX = sourceX + (targetX - sourceX) / 2;
-
-  if (source.x === target.x) {
-    const loopX = source.x + source.width + 40 + (index % 5) * 12;
-    return `M ${sourceX} ${sourceY} C ${loopX} ${sourceY}, ${loopX} ${targetY}, ${target.x + target.width} ${targetY}`;
-  }
-  return `M ${sourceX} ${sourceY} C ${midX} ${sourceY}, ${midX} ${targetY}, ${targetX} ${targetY}`;
-}
+import { adjacency, connector, displayColumns, layoutGraph } from "./graphLayout";
 
 function downloadSvg(svg: SVGSVGElement | null, filename: string): void {
   if (!svg) return;
   const clone = svg.cloneNode(true) as SVGSVGElement;
+  clone.querySelector("[data-diagram]")?.removeAttribute("transform");
+  clone.setAttribute("viewBox", svg.dataset.bounds!);
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
-  style.textContent = `
+  style.textContent = `.graph-port{fill:#009b8b}
     .erd-link{fill:none;stroke:#2563eb;stroke-width:1.8;opacity:.75}.erd-link.highlighted{stroke:#2563eb;stroke-width:2.8;opacity:1}.erd-link.dimmed,.erd-link-label.dimmed,.erd-table-node.dimmed{opacity:.18}.erd-link-label{fill:#64748b;font:10px Consolas,monospace;paint-order:stroke;stroke:#f8fafc;stroke-width:4px}.svg-arrow{fill:#2563eb}.schema-lane{fill:#dbeafe;stroke:#93c5fd;opacity:.22}.schema-lane-label{fill:#334155;font:800 11px Segoe UI,sans-serif}.erd-table-box{fill:#fff;stroke:#cbd5e1;stroke-width:1.2}.erd-table-head{fill:#2563eb}.erd-table-title{fill:#fff;font:700 13px Segoe UI,sans-serif}.erd-schema-badge{fill:rgba(255,255,255,.82);font:600 10px Segoe UI,sans-serif}.erd-column{fill:#0f172a;font:600 11.5px Segoe UI,sans-serif}.erd-badge-pk{fill:#f59e0b;font:800 9.5px Segoe UI,sans-serif}.erd-badge-fk{fill:#6366f1;font:800 9.5px Segoe UI,sans-serif}.erd-column-type-svg,.erd-more,.erd-column-flag{fill:#64748b;font:10.5px Consolas,monospace}
   `;
   clone.prepend(style);
@@ -76,11 +25,11 @@ function downloadSvg(svg: SVGSVGElement | null, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 400);
 }
 
-export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id:string)=>void; visualization: VisualizationPayload | null; filter?: string }) {
+export function ErdView({ visualization, filter = "", onSelect, directed = false, objects = false }: { objects?:boolean; directed?:boolean;  onSelect:(id:string)=>void; visualization: VisualizationPayload | null; filter?: string }) {
   const [schemaFilter, setSchemaFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
-  const [hoveredRelIndex, setHoveredRelIndex] = useState<number | null>(null);
+
   const [showAllColumns, setShowAllColumns] = useState<boolean>(false);
   const [showMiniMap, setShowMiniMap] = useState<boolean>(false);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -95,7 +44,10 @@ export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id
 
   const availableSchemas = useMemo(() => Array.from(new Set(allTables.map((t) => t.schema || "public"))).sort(), [allTables]);
 
-  const visibleTables = useMemo(() => {
+  const [center, setCenter] = useState("");
+  const [whole, setWhole] = useState(false);
+  const [page, setPage] = useState(0);
+  const matches = useMemo(() => {
     let result = allTables;
     if (schemaFilter !== "all") result = result.filter((t) => (t.schema || "public") === schemaFilter);
     const query = (searchQuery || filter).trim().toLowerCase();
@@ -113,14 +65,27 @@ export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id
         if (directIds.has(rel.source_table)) connectedIds.add(rel.target_table);
         if (directIds.has(rel.target_table)) connectedIds.add(rel.source_table);
       });
-      result = result.filter((t) => connectedIds.has(t.id));
+      result = result.filter(t => connectedIds.has(t.id)).sort((a,b) => Number(directIds.has(b.id)) - Number(directIds.has(a.id)));
     }
-    return result.slice(0, 100);
+    return result;
   }, [allTables, allRelationships, schemaFilter, searchQuery, filter]);
 
+  const neighbors = useMemo(() => adjacency(matches, allRelationships), [matches, allRelationships]);
+  const hub = neighbors.has(center) ? center : (searchQuery || filter)
+    ? matches[0]?.id : matches.reduce((best, t) => neighbors.get(t.id)!.size > (neighbors.get(best)?.size ?? -1) ? t.id : best, "");
+  const nearby = useMemo(() => [...(neighbors.get(hub) || [])].sort(), [neighbors, hub]);
+  const local = matches.length > 12 && !whole;
+  const pageSize = 3;
+  const last = Math.max(0, Math.ceil(nearby.length / pageSize) - 1);
+  const current = Math.min(page, last);
+  const visibleTables = useMemo(() => {
+    if (!local) return matches;
+    const ids = new Set([hub, ...nearby.slice(current * pageSize, (current + 1) * pageSize)]);
+    return matches.filter(t => ids.has(t.id));
+  }, [matches, local, hub, nearby, current]);
   const visibleIds = useMemo(() => new Set(visibleTables.map((t) => t.id)), [visibleTables]);
   const visibleRelationships = useMemo(() => allRelationships.filter((rel) => visibleIds.has(rel.source_table) && visibleIds.has(rel.target_table)), [allRelationships, visibleIds]);
-  const layout = useMemo(() => buildErdLayout(visibleTables, showAllColumns), [visibleTables, showAllColumns]);
+  const layout = useMemo(() => layoutGraph(visibleTables, visibleRelationships, showAllColumns, directed, hub), [visibleTables, visibleRelationships, showAllColumns, directed, hub]);
   const connectedTableIds = useMemo(() => {
     if (!selectedTableId) return new Set<string>();
     const ids = new Set<string>([selectedTableId]);
@@ -132,7 +97,7 @@ export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id
   }, [selectedTableId, visibleRelationships]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest(".erd-floating-controls") || (e.target as HTMLElement).closest(".erd-toolbar-controls") || (e.target as HTMLElement).closest(".erd-minimap")) return;
+    if ((e.target as Element).closest(".erd-table-node") || (e.target as HTMLElement).closest(".erd-floating-controls") || (e.target as HTMLElement).closest(".erd-toolbar-controls") || (e.target as HTMLElement).closest(".erd-minimap")) return;
     setIsPanning(true);
     dragStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -152,7 +117,7 @@ export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
     const zoomFactor = 1 - e.deltaY * 0.0012;
-    setZoom((prev) => Math.min(2.5, Math.max(0.2, Number((prev * zoomFactor).toFixed(3)))));
+    setZoom((prev) => Math.min(2.5, Math.max(0.001, Number((prev * zoomFactor).toFixed(3)))));
   };
 
   const focusDiagramPoint = (x: number, y: number) => {
@@ -167,28 +132,39 @@ export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id
   };
 
   const handleZoomIn = () => setZoom((prev) => Math.min(2.5, Number((prev + 0.15).toFixed(2))));
-  const handleZoomOut = () => setZoom((prev) => Math.max(0.2, Number((prev - 0.15).toFixed(2))));
+  const handleZoomOut = () => setZoom((prev) => Math.max(0.001, Number((prev - 0.15).toFixed(2))));
   const handleResetZoom = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
   const handleFitToScreen = useCallback(() => {
     if (!svgContainerRef.current) return;
     const containerWidth = svgContainerRef.current.clientWidth || 800;
     const containerHeight = svgContainerRef.current.clientHeight || 600;
-    const optimalScale = Math.min(1.2, Math.max(0.25, Math.min((containerWidth - 64) / layout.width, (containerHeight - 64) / layout.height)));
-    setZoom(Number(optimalScale.toFixed(2)));
+    const optimalScale = Math.min(1.2, Math.max(0.001, Math.min((containerWidth - 64) / layout.width, (containerHeight - 64) / layout.height)));
+    setZoom(optimalScale);
     setPan({ x: Math.max(0, (containerWidth - layout.width * optimalScale) / 2), y: Math.max(0, (containerHeight - layout.height * optimalScale) / 2) });
   }, [layout]);
 
+  useLayoutEffect(() => {
+    handleFitToScreen();
+    const resize = new ResizeObserver(handleFitToScreen);
+    if (svgContainerRef.current) resize.observe(svgContainerRef.current);
+    return () => resize.disconnect();
+  }, [handleFitToScreen]);
+  useLayoutEffect(() => {
+    setSelectedTableId(null);
+    setPage(0);
+    setCenter("");
+  }, [filter, searchQuery, schemaFilter]);
   if (!allTables.length) return <div className="diagram-wrap empty-state">ERD is not ready.</div>;
 
   const hiddenCount = allTables.length - visibleTables.length;
-  const exportName = `erd_${schemaFilter === "all" ? "all_schemas" : schemaFilter}.svg`;
+  const exportName = (directed ? "dependencies" : "erd") + `_${schemaFilter === "all" ? "all_schemas" : schemaFilter}.svg`;
 
   return (
     <div className="diagram-wrap erd-diagram-wrap">
       <div className="viz-stat-row">
-        <Metric label="Visible Tables" value={formatCount(visibleTables.length)} />
-        <Metric label="FK Relationships" value={formatCount(visibleRelationships.length)} />
-        <Metric label="Total Tables" value={formatCount(allTables.length)} />
+        <Metric label={objects?"Visible objects":"Visible tables"} value={formatCount(visibleTables.length)} />
+        <Metric label={objects?"Dependencies":"FK relationships"} value={formatCount(visibleRelationships.length)} />
+        <Metric label={objects?"Total objects":"Total tables"} value={formatCount(allTables.length)} />
         <Metric label="Schemas" value={formatCount(availableSchemas.length || 1)} />
       </div>
 
@@ -198,19 +174,33 @@ export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id
             <option value="all">All Schemas ({availableSchemas.length})</option>
             {availableSchemas.map((schema) => <option key={schema} value={schema}>schema: {schema}</option>)}
           </select>
-          <input aria-label="Find table or column" className="erd-search-input" type="text" placeholder="Search table or column..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
-          <button className={`tool-button ${showAllColumns ? "active" : ""}`} onClick={() => setShowAllColumns(!showAllColumns)}>{showAllColumns ? "Compact Columns" : "Show All Columns"}</button>
+          <input aria-label={objects?"Find object":"Find table or column"} className="erd-search-input" type="text" placeholder={objects?"Search objects...":"Search table or column..."} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+          {!objects && <button className={`tool-button ${showAllColumns ? "active" : ""}`} onClick={() => setShowAllColumns(!showAllColumns)}>{showAllColumns ? "Compact Columns" : "Show All Columns"}</button>}
           <button className="tool-button" onClick={() => setShowMiniMap((value) => !value)}>{showMiniMap ? "Hide Mini-map" : "Show Mini-map"}</button>
           <button className="tool-button primary" onClick={() => downloadSvg(svgRef.current, exportName)}>Export SVG</button>
         </div>
         <div>
-          {selectedTableId && <button className="tool-button" onClick={() => setSelectedTableId(null)}>Clear Table Focus</button>}
-          {hiddenCount > 0 && <strong> {formatCount(hiddenCount)} tables hidden for readability</strong>}
+          {selectedTableId && <button className="tool-button" onClick={() => setSelectedTableId(null)}>Clear focus</button>}
+          {hiddenCount > 0 && <strong> {formatCount(hiddenCount)} {objects?"objects":"tables"} hidden</strong>}
         </div>
       </div>
 
+      <div className="graph-scope">
+        <strong>{directed ? "Prerequisites → dependents" : "Table relationships"}</strong>
+        {matches.length > 12 && <>
+          <select aria-label={objects?"Center object":"Center table"} value={hub} onChange={e=>{setCenter(e.target.value);setPage(0);setWhole(false);setSelectedTableId(null);}}>
+            {matches.map(t=><option key={t.id} value={t.id}>{t.id}</option>)}
+          </select>
+          {local && last > 0 && <>
+            <button className="tool-button" disabled={!current} onClick={()=>{setPage(current-1);setSelectedTableId(null);}}>Previous</button>
+            <span>{current+1} / {last+1} · {nearby.length} neighbors</span>
+            <button className="tool-button" disabled={current===last} onClick={()=>{setPage(current+1);setSelectedTableId(null);}}>Next</button>
+          </>}
+          <button className="tool-button" onClick={()=>{setWhole(!whole);setSelectedTableId(null);}}>{whole ? "Neighborhood" : "Show all matches"}</button>
+        </>}
+      </div>
       {visibleTables.length===0 && <p role="status">No matching tables. Clear search or change schema.</p>}
-      {selectedTableId && visibleIds.has(selectedTableId) && <div className="notice">
+      {selectedTableId && visibleIds.has(selectedTableId) && <div className="notice graph-selection">
         <strong>{selectedTableId}</strong>
         {visibleRelationships.filter(r=>r.source_table===selectedTableId || r.target_table===selectedTableId).map((r,i)=>{
           const outgoing = r.source_table===selectedTableId;
@@ -221,39 +211,28 @@ export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id
       </div>}
       <div className="erd-canvas-container" ref={svgContainerRef}>
         <div className={`svg-canvas ${isPanning ? "is-panning" : ""}`} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onWheel={handleWheel}>
-          <svg ref={svgRef} className="erd-svg" viewBox={`0 0 ${layout.width} ${layout.height}`} role="group" aria-label="Entity relationship diagram">
-            <defs>
-              <marker id="erd-arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" className="svg-arrow" /></marker>
-              <marker id="erd-arrow-active" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" className="svg-arrow highlighted" /></marker>
-            </defs>
-
-            <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
-              <g className="schema-lane-layer">
-                {layout.lanes.map((lane) => (
-                  <g key={lane.schema}>
-                    <rect className="schema-lane" x={lane.x} y={lane.y} width={lane.width} height={lane.height} rx="18" />
-                    <text className="schema-lane-label" x={lane.x + 14} y={lane.y + 18}>{lane.schema} ({lane.count})</text>
-                  </g>
-                ))}
-              </g>
-
+          <svg ref={svgRef} className="erd-svg" data-bounds={`0 0 ${layout.width} ${layout.height}`} role="group" aria-label={directed ? "Dependency hierarchy" : "Entity relationship diagram"}>
+            <g data-diagram="" transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
               <g className="relationship-layer">
                 {visibleRelationships.map((relationship, index) => {
                   const source = layout.positions.get(relationship.source_table);
                   const target = layout.positions.get(relationship.target_table);
                   if (!source || !target) return null;
-                  const path = connectorPath(source, target, index);
-                  const labelX = (source.x + target.x + source.width) / 2;
-                  const labelY = (source.y + target.y) / 2 - 8;
-                  const isSelected = selectedTableId !== null && (relationship.source_table === selectedTableId || relationship.target_table === selectedTableId);
-                  const isDimmed = selectedTableId !== null && !isSelected;
-                  const isHovered = hoveredRelIndex === index;
-                  return (
-                    <g key={`${relationship.source_table}-${relationship.target_table}-${index}`} onMouseEnter={() => setHoveredRelIndex(index)} onMouseLeave={() => setHoveredRelIndex(null)} style={{ cursor: "pointer" }}>
-                      <path d={path} className={`erd-link ${isSelected || isHovered ? "highlighted" : ""} ${isDimmed ? "dimmed" : ""}`} markerEnd={isSelected || isHovered ? "url(#erd-arrow-active)" : "url(#erd-arrow)"} />
-                      <text x={labelX} y={labelY} className={`erd-link-label ${isDimmed ? "dimmed" : ""}`}>{relationship.constraint_name || "FK"}</text>
-                    </g>
-                  );
+                  const active = relationship.source_table === selectedTableId || relationship.target_table === selectedTableId;
+                  const dim = selectedTableId !== null && !active;
+                  const pairs = relationship.source_columns?.length ? relationship.source_columns : [undefined];
+                  return pairs.map((column, i) => {
+                    const key = relationship.target_columns?.[i];
+                    const edge = directed ? connector(target, source, key, column) : connector(source, target, column, key);
+                    const label = objects ? relationship.target_table+" → "+relationship.source_table : [relationship.constraint_name, relationship.source_table + "." + (column || "FK") + " → " + relationship.target_table + "." + (key || "PK")].filter(Boolean).join(" · ");
+                    return <g key={index+"-"+i} className={dim?"edge-muted":""}>
+                      <title>{label}</title>
+                      <path d={edge.path} className={`erd-link ${active ? "highlighted" : ""}`}/>
+                      <circle className="graph-port" cx={edge.x} cy={edge.y} r="5"/>
+                      <circle className="graph-port" cx={edge.end} cy={edge.bottom} r="5"/>
+                      {directed && <path className="graph-port" d="M-15,-6 L-3,0 L-15,6Z" transform={`translate(${edge.end},${edge.bottom}) scale(${edge.end > edge.x ? 1 : -1},1)`}/>}
+                    </g>;
+                  });
                 })}
               </g>
 
@@ -264,8 +243,7 @@ export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id
                   const isSelected = selectedTableId === table.id;
                   const isConnected = selectedTableId !== null && connectedTableIds.has(table.id);
                   const isDimmed = selectedTableId !== null && !isSelected && !isConnected;
-                  const columnLimit = showAllColumns ? (table.columns?.length || 0) : 8;
-                  const columns = (table.columns || []).slice(0, columnLimit);
+                  const columns = displayColumns(table, showAllColumns);
                   const remainingCount = (table.columns?.length || 0) - columns.length;
                   return (
                     <g role="button" tabIndex={0} aria-pressed={isSelected} aria-label={"Focus " + table.id}
@@ -274,7 +252,7 @@ export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id
                       <rect className="erd-table-box" width={position.width} height={position.height} />
                       <rect className="erd-table-head" width={position.width} height={42} />
                       <text x="14" y="19" className="erd-schema-badge">{table.schema || "public"}</text>
-                      <text x="14" y="34" className="erd-table-title">{table.label || table.full_name || table.id}</text>
+                      <text x="14" y="34" className="erd-table-title">{table.label.length > 36 ? table.label.slice(0,35)+"…" : table.label}<title>{table.id}</title></text>
                       {columns.map((column, index) => {
                         const nullable = "nullable" in column ? column.nullable : !("not_null" in column && column.not_null);
                         return (
@@ -300,11 +278,10 @@ export function ErdView({ visualization, filter = "", onSelect }: { onSelect:(id
           <div className="erd-minimap">
             <div className="erd-minimap-title">Mini-map</div>
             <svg viewBox={`0 0 ${layout.width} ${layout.height}`} onClick={handleMiniMapClick}>
-              {layout.lanes.map((lane) => <rect key={lane.schema} className="minimap-lane" x={lane.x} y={lane.y} width={lane.width} height={lane.height} rx="18" />)}
               {visibleRelationships.map((rel, index) => {
                 const source = layout.positions.get(rel.source_table);
                 const target = layout.positions.get(rel.target_table);
-                return source && target ? <path key={index} className="minimap-link" d={connectorPath(source, target, index)} /> : null;
+                return source && target ? <path key={index} className="minimap-link" d={connector(source, target).path} /> : null;
               })}
               {visibleTables.map((table) => {
                 const pos = layout.positions.get(table.id);

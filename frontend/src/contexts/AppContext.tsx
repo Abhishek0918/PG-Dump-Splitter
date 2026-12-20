@@ -133,7 +133,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const loadArtifacts = useCallback(async (jobId: string) => {
     const [treeResult, vizResult, intelligenceResult, restoreResult, auditResult] = await Promise.allSettled([
       api.tree(jobId),
-      api.visualization(jobId),
+      api.visualization(jobId).then(result => {
+        if (activeArtifactJobRef.current === jobId) setVisualization(result);
+        return result;
+      }),
       api.schemaIntelligence(jobId),
       api.restorePlan(jobId),
       api.audit(jobId),
@@ -147,7 +150,6 @@ export function AppProviders({ children }: { children: ReactNode }) {
       setNavigatorTree(treeResult.value.manifest?.navigator);
       setOutputTree(treeResult.value.tree);
     }
-    if (vizResult.status === "fulfilled") setVisualization(vizResult.value);
     if (intelligenceResult.status === "fulfilled") setSchemaIntelligence(intelligenceResult.value);
     if (restoreResult.status === "fulfilled") setRestorePlan(restoreResult.value);
     if (auditResult.status === "fulfilled") setAuditReport(auditResult.value);

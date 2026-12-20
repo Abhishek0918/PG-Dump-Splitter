@@ -48,6 +48,6 @@ class DependencyGraph:
                     queue.append(dependent)
 
         if len(order) < len(indegree):
-            unresolved = sorted(node for node in indegree if node not in order)
+            unresolved = sorted(node for node, degree in indegree.items() if degree)
             order.extend(unresolved)
         return order
