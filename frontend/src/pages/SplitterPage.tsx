@@ -2,7 +2,7 @@ import { CloudUpload, FileCode2, ArrowRight } from "lucide-react";
 import { sampleFile } from "../components/Sample";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { api, getAuthToken } from "../api";
+import { api, browserRuntime, getAuthToken } from "../api";
 import { useAppAuth, useWorkspace, useToast } from "../contexts/AppContext";
 import { TreeView } from "../components/TreeView";
 import { SearchResults } from "../components/SearchResults";
@@ -307,6 +307,22 @@ export default function SplitterPage() {
     if (cap.max_upload_bytes && file.size > cap.max_upload_bytes) {
       return setMessage("This file exceeds the " + formatBytes(cap.max_upload_bytes) + " limit. Use the local CLI for larger dumps.");
     }
+    if (browserRuntime.submit) {
+      try {
+        const job = browserRuntime.submit(file);
+        setBusy(true);
+        setMessage("");
+        updateJobWithSamples(job);
+        setSelectedUploadFile(null);
+        setShowUpload(false);
+        setActiveView("overview");
+        navigate("/splitter", { replace: true });
+        void refreshJobs(false);
+      } catch (error) {
+        setMessage(String(error));
+      }
+      return;
+    }
     setUpload(0);
     setBusy(true);
     setMessage("");
@@ -550,8 +566,8 @@ export default function SplitterPage() {
                 <div className="quick-start-copy">
                   <span className="eyebrow">New split</span>
                   <h2>Process a PostgreSQL dump</h2>
-                  <p>Choose a UTF-8 plain SQL dump{cap.max_upload_bytes > 0 && ` up to ${formatBytes(cap.max_upload_bytes)}`}. {cap.retention_hours > 0 && `Files expire ${cap.retention_hours} hours after the job ends.`}</p>
-                  <details><summary>How to create a dump</summary><code>pg_dump --format=plain --no-owner mydb &gt; mydb.sql</code><p>Custom archives and compressed files need conversion before upload.</p></details>
+                  <p>Choose a UTF-8 plain SQL dump{cap.max_upload_bytes > 0 && ` up to ${formatBytes(cap.max_upload_bytes)}`}. {browserRuntime.submit && "SQL stays on this device. Keep up to three jobs until you refresh or close this tab."} {cap.retention_hours > 0 && `Files expire ${cap.retention_hours} hours after the job ends.`}</p>
+                  <details><summary>How to create a dump</summary><code>pg_dump --format=plain --no-owner mydb &gt; mydb.sql</code><p>Custom archives and compressed files need conversion before processing.</p></details>
                   <button type="button" className="tool-button" disabled={busy} onClick={() => {setInputMode("upload");setSelectedUploadFile(sampleFile());setMessage("")}}>Load bookshop sample</button>
                   <p className="sample-description">{selectedUploadFile?.name === "bookshop.sql" && "Synthetic example · 3 tables, 2 relationships and a missing primary key."}</p>
                 </div>
@@ -660,7 +676,7 @@ export default function SplitterPage() {
                   <button className="tool-button" onClick={()=>setActiveView("restore")}>Plan restore</button>
                 </div>
               </section>}
-              {activeJob?.status === "failed" && <div role="alert" className="notice">{activeJob.message} Check the file encoding and COPY terminators, then upload a corrected dump or retry.</div>}
+              {activeJob?.status === "failed" && <div role="alert" className="notice">{activeJob.message} Check the file encoding and COPY terminators, then choose a corrected dump or retry.</div>}
 
               {globalSearch.trim() && (
                 <SearchResults query={globalSearch} items={searchResults} onSelect={selectObject} />

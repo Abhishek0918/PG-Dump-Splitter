@@ -38,13 +38,14 @@ class DumpSplitterEngine:
         output_root: Path | None = None,
         progress_callback: ProgressCallback | None = None,
         check=None,
+        files: dict[str, str] | None = None,
     ) -> SplitResult:
         output_root = output_root or self.config.output_dir
         self._emit_progress(progress_callback, 3, "preparing", "Preparing output folders")
         self.folder_builder.build(output_root)
 
         graph = DependencyGraph()
-        file_writer = SplitFileWriter(self.config)
+        file_writer = SplitFileWriter(self.config, files)
         result = SplitResult(output_root=output_root)
         file_size = max(dump_path.stat().st_size, 1)
         processed_bytes = 0
@@ -59,7 +60,12 @@ class DumpSplitterEngine:
             obj = parsed.dump_object
             processed_bytes += len(parsed.raw_text.encode(self.config.default_encoding, errors="replace"))
             written = file_writer.write(output_root, obj)
-            if parsed.payload:
+            if parsed.payload and files is not None:
+                parsed.payload.seek(0)
+                data = parsed.payload.read()
+                files[obj.path] += data
+                processed_bytes += len(data.encode("utf-8"))
+            elif parsed.payload:
                 parsed.payload.seek(0)
                 with written.open("a", encoding="utf-8", newline="") as dest:
                     while chunk := parsed.payload.read(65536):
@@ -109,7 +115,7 @@ class DumpSplitterEngine:
         self.manifest_writer.write_summary(output_root, result.objects, graph.edge_count(), len(restore_plan))
         if self.config.write_combined_restore:
             self._emit_progress(progress_callback, 91, "writing", "Writing combined restore file", min(processed_bytes, file_size), len(result.objects))
-            self._write_combined_restore(output_root, restore_plan, result.objects, check)
+            self._write_combined_restore(output_root, restore_plan, result.objects, check, files)
 
         self._emit_progress(progress_callback, 94, "writing", "Split output written", min(processed_bytes, file_size), len(result.objects))
         result.statistics = {
@@ -126,6 +132,7 @@ class DumpSplitterEngine:
         restore_plan: list[dict[str, object]],
         objects: list[DumpObject],
         check=None,
+        files: dict[str, str] | None = None,
     ) -> None:
         object_by_path = {obj.path: obj for obj in objects if obj.path}
         object_by_id = {obj.object_id: obj for obj in objects}
@@ -136,6 +143,11 @@ class DumpSplitterEngine:
                 path = str(item.get("path") or "")
                 obj = object_by_path.get(path) or object_by_id.get(object_id)
                 if obj is None:
+                    continue
+                if files is not None:
+                    handle.write(f"-- {obj.object_type.value}: {obj.object_id}\n")
+                    handle.write(files[path].replace("\r\n", "\n").replace("\r", "\n"))
+                    handle.write("\n")
                     continue
                 source_path = output_root / path if path else None
                 if source_path is not None and source_path.exists():

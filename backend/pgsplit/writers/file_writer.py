@@ -50,8 +50,9 @@ def _safe_object_name(obj: DumpObject) -> str:
 
 
 class SplitFileWriter:
-    def __init__(self, config: SplitterConfig) -> None:
+    def __init__(self, config: SplitterConfig, files: dict[str, str] | None = None) -> None:
         self.config = config
+        self.files = files
         self._next_suffix: dict[Path, int] = {}
 
     def write(self, output_root: Path, obj: DumpObject) -> Path:
@@ -62,6 +63,15 @@ class SplitFileWriter:
         created_parent = False
         while True:
             candidate = target if not index else target.with_name(f"{target.stem}__{index:03d}{target.suffix}")
+            if self.files is not None:
+                name = candidate.relative_to(output_root).as_posix()
+                if name in self.files:
+                    index += 1
+                    continue
+                self.files[name] = obj.statement.rstrip() + "\n"
+                obj.path = name
+                self._next_suffix[target] = index + 1
+                return candidate
             try:
                 handle = candidate.open("x", encoding="utf-8")
             except FileNotFoundError:

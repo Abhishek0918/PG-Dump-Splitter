@@ -11,19 +11,17 @@ self.onmessage = async ({data}) => {
       py.unpackArchive(await res.arrayBuffer(), "zip");
       py.runPython("import split");
       postMessage({ready:true});
-    } else if (data.file) {
+    } else {
       py.FS.writeFile("input.sql", new Uint8Array(await data.file.arrayBuffer()));
-      const result = py.runPython("split.process()");
+      const result = JSON.parse(py.runPython("split.process()"));
+
+      result.plan = JSON.parse(result.restore["restore/restore_manifest.json"]);
       const zip = py.FS.readFile("split.zip");
       py.FS.unlink("split.zip");
-      postMessage({result:JSON.parse(result), zip}, [zip.buffer]);
-    } else {
-      // Only an object index can be requested. SQL never enters the interpreter.
-      py.globals.set("selection", data.index);
-      postMessage({preview:py.runPython("split.preview(selection)"), index:data.index});
+      postMessage({result,zip}, [zip.buffer]);
     }
-  } catch (error) {
+  } catch {
     postMessage({error:data === "init" ? "Could not load the browser engine. Check your connection and retry." :
-      "Processing failed. Check that this is complete, plain UTF-8 PostgreSQL SQL and that your device has enough memory."});
+      "Processing failed. Check that this is complete plain UTF-8 PostgreSQL SQL and that your device has enough memory."});
   }
 };

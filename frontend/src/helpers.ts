@@ -1,4 +1,4 @@
-import { getAuthToken } from "./api";
+import { browserRuntime, getAuthToken } from "./api";
 import type { JobResponse, TreeNode } from "./types";
 
 export function downloadText(filename: string, text: string, type = "text/plain"): void {
@@ -11,10 +11,14 @@ export function downloadText(filename: string, text: string, type = "text/plain"
 }
 
 export async function downloadAuthorized(url: string, filename: string): Promise<void> {
+  if (browserRuntime.download) return saveFile(browserRuntime.download(url), filename);
   const token = getAuthToken();
   const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!response.ok) throw new Error(response.statusText || "Download failed");
-  const blob = await response.blob();
+  saveFile(await response.blob(), filename);
+}
+
+function saveFile(blob: Blob, filename: string) {
   const objectUrl = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = objectUrl;

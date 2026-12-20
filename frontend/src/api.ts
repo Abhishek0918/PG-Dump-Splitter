@@ -12,6 +12,11 @@ import type {
   VisualizationPayload
 } from "./types";
 
+export const browserRuntime: {
+  submit?: (file: File) => JobResponse;
+  download?: (url: string) => Blob;
+} = {};
+
 const TOKEN_KEY = "pgsplit.auth.token";
 
 export interface ServerUser {
@@ -42,6 +47,7 @@ export function setAuthToken(token: string | null, remember = true): void {
 }
 
 async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T> {
+  if (browserRuntime.submit) throw Error("Server features are unavailable in browser mode.");
   const headers = new Headers(options.headers || {});
   const token = getAuthToken();
   if (token && !headers.has("Authorization")) {

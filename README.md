@@ -12,9 +12,9 @@
 
 ## [Open Splitter in your browser →](https://abhishek0918.github.io/PG-Dump-Splitter/app/)
 
-No installation, login or database connection is required. Choose **Try sample dump** or drop a plain UTF-8 `.sql` file (up to 25 MiB), then select **Process Dump**. The first visit loads a WebAssembly Python runtime. Your SQL is processed inside a browser worker on your device.
+No installation, login or database connection is required. Choose **Load bookshop sample** or drop a plain UTF-8 `.sql` file (up to 25 MiB), then select **Process Dump**. The first visit loads a WebAssembly Python runtime. Your SQL is processed inside a browser worker on your device.
 
-Explore the ERD, dependency hierarchy, SQL preview and schema health, then **Download ZIP** to keep your split files and restore scripts. A new split, refresh or closing the tab clears the session. Large schemas need sufficient browser memory. For saved jobs, comparisons and local accounts, use Docker.
+Search objects, browse Output Files, explore the ERD and Dependency Graph, inspect SQL Preview, and review Restore Planner and Schema Health. Select **Download** to keep your split files and restore scripts. Up to three jobs stay in memory until you delete them, refresh or close the tab. Large schemas need sufficient browser memory. For saved jobs, comparisons and local accounts, use Docker.
 
 ## Docker quick start
 
@@ -26,7 +26,7 @@ docker run -d --name pgsplit --restart unless-stopped --cap-drop ALL --security-
 
 1. Wait for `docker ps --filter name=pgsplit` to show `healthy`.
 2. Open **[127.0.0.1:8091](http://127.0.0.1:8091)**. Choose **Sign up**, enter a name, email and password, then **Create Account**. This is a local account.
-3. Select **Try sample dump** → **Process Dump**. The synthetic bookshop example has three tables and two relationships.
+3. Select **Load bookshop sample** → **Process Dump**. The synthetic bookshop example has three tables and two relationships.
 
 Keep the loopback address because registration is open. For a shared host, follow the [private HTTPS runbook](docs/operations.md) for operator-managed accounts, quotas and backups.
 
