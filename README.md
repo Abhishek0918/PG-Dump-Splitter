@@ -10,6 +10,12 @@
 
 ![PGSplit 2.2.0 showing the orders table between customers and notes in the bookshop sample](site/diagram.png)
 
+## [Open Splitter in your browser →](https://abhishek0918.github.io/PG-Dump-Splitter/app/)
+
+No installation, login or database connection is required. Choose **Try sample dump** or drop a plain UTF-8 `.sql` file (up to 25 MiB), then select **Process Dump**. The first visit loads a WebAssembly Python runtime. Your SQL is processed inside a browser worker on your device.
+
+Explore the ERD, dependency hierarchy, SQL preview and schema health, then **Download ZIP** to keep your split files and restore scripts. A new split, refresh or closing the tab clears the session. Large schemas need sufficient browser memory. For saved jobs, comparisons and local accounts, use Docker.
+
 ## Docker quick start
 
 **[v2.2.0](https://github.com/Abhishek0918/PG-Dump-Splitter/releases/tag/v2.2.0) is the first stable release.** Install Docker Engine on Linux amd64 or use Docker Desktop with compatible Linux containers. Start Docker, then paste this single line into PowerShell or a shell. No registry sign-in, source checkout or local PostgreSQL server is required.

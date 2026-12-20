@@ -15,7 +15,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - run: npm --prefix frontend ci --ignore-scripts
+      - run: npm --prefix frontend run build:browser
       - run: npx playwright install --with-deps chromium --only-shell
         working-directory: frontend
       - run: node site/check.cjs
@@ -23,6 +30,12 @@ jobs:
         run: |
           mkdir public
           cp site/index.html site/style.css site/copy.js site/diagram.png site/health.png site/restore.png public/
+          cp -r frontend/dist-browser public/app
+      - name: Verify in-browser parsing and offline download
+        run: |
+          python -m http.server 8174 --bind 127.0.0.1 --directory public &
+          trap 'kill $!' EXIT
+          node frontend/browser/check.cjs http://127.0.0.1:8174/app/
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: public/

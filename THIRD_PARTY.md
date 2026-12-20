@@ -1,5 +1,9 @@
 # Third-party software in PGSplit 2.2.0
 
+The separate browser edition on GitHub Pages uses the unmodified Pyodide
+314.0.8 runtime (MPL-2.0) and CPython 3.14.2. See the [runtime source](https://github.com/pyodide/pyodide/tree/314.0.8)
+and [browser notices](https://abhishek0918.github.io/PG-Dump-Splitter/app/THIRD-PARTY.txt).
+
 Apache-2.0 covers original PGSplit code. Each dependency retains its own terms.
 The Linux image contains /app/LICENSE and /app/THIRD-PARTY.txt. The latter is
 generated from installed packages during the build and accompanies the release.
