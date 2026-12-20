@@ -26,7 +26,7 @@ interface Entry {
 
 const jobs = new Map<string, Entry>();
 const now = () => new Date().toISOString();
-const limit = 25 * 1024 * 1024;
+const limit = 100 * 1024 * 1024;
 
 function entry(id: string) {
   const item = jobs.get(id);
@@ -47,16 +47,20 @@ function update(item: Entry, patch: Partial<JobResponse>) {
   if (job.started_at) job.duration_seconds = (Date.now() - Date.parse(job.started_at)) / 1000;
   job.events_count = item.events.length;
   item.job = job;
+  if (job.status !== "running") window.dispatchEvent(new CustomEvent("split-status", { detail: job.job_id }));
 }
 
 export function installWorkspace(status: (message: string) => void) {
   let worker: Worker;
   let ready = false;
+  let fields: Partial<Result> = {};
   let running: Entry | undefined;
 
   function fail(message: string) {
     if (running) {
-      update(running, { status: "failed", stage: "failed", current_step: message, message, finished_at: now() });
+      running.result = undefined;
+      fields = {};
+      update(running, { archive_pending: false, status: "failed", stage: "failed", current_step: message, message, finished_at: now() });
       running = undefined;
     } else status(message);
   }
@@ -64,7 +68,7 @@ export function installWorkspace(status: (message: string) => void) {
   function init() {
     ready = false;
     status("Loading browser engine…");
-    worker = new Worker(new URL("./worker.js", document.baseURI), { type: "module" });
+    worker = new Worker(new URL("./worker.js?v=2", document.baseURI), { type: "module" });
     worker.onerror = () => {
       const restart = !!running;
       fail("Browser engine stopped. Refresh to reload.");
@@ -79,13 +83,19 @@ export function installWorkspace(status: (message: string) => void) {
         const [progress_percent, stage, current_step, bytes, count] = JSON.parse(data);
         update(running, { progress_percent, stage, current_step, processed_bytes: bytes ?? running.job.processed_bytes,
           objects_processed: count ?? running.job.objects_processed });
-      } else if (running && data.result) {
-        const output: Result = data.result;
+      } else if (running && data.key) {
+        if (data.key === "files") Object.assign(fields.files ??= {}, data.value);
+        else Object.assign(fields, { [data.key]: data.value });
+      } else if (running && data.complete) {
+        const output = fields as Result;
+        fields = {};
         running.result = output;
-        running.zip = new Blob([data.zip], { type: "application/zip" });
-        update(running, { status: "completed", finished_at: now(), stage: "completed", current_step: "Completed",
-          processed_bytes: running.file.size, progress_percent: 100, object_count: output.objects.length,
+        update(running, { status: "completed", archive_pending: true, stage: "archiving", current_step: "Results ready · Preparing ZIP",
+          processed_bytes: running.file.size, progress_percent: 96, object_count: output.objects.length,
           objects_processed: output.objects.length, warning_count: output.statistics.warning_count });
+      } else if (running && data.zip) {
+        running.zip = new Blob([data.zip], { type: "application/zip" });
+        update(running, { archive_pending: false, finished_at: now(), stage: "completed", progress_percent: 100, current_step: "Completed" });
         running = undefined;
       }
     };
@@ -94,9 +104,10 @@ export function installWorkspace(status: (message: string) => void) {
 
   function submit(file: File, id: string = crypto.randomUUID()) {
     if (!ready) throw Error("Wait for the browser engine to load.");
+    if (running?.job.archive_pending) throw Error("Wait for the ZIP to finish before starting another job.");
     if (running) throw Error("Finish or cancel the current split first.");
     if (!jobs.has(id) && jobs.size >= 3) throw Error("Delete a previous job to make room for another split.");
-    if (!file.size || file.size > limit) throw Error("Choose a nonempty SQL file up to 25 MiB.");
+    if (!file.size || file.size > limit) throw Error("Choose a nonempty SQL file up to 100 MiB.");
     const job = { ...emptyUploadJob(file.name), job_id: id, source_type: "browser", started_at: now(),
       file_size_bytes: file.size, stage: "preparing", current_step: "Reading local file" };
     running = { file, job, events: [] };
@@ -107,6 +118,7 @@ export function installWorkspace(status: (message: string) => void) {
 
   function cancel(item: Entry) {
     if (item !== running) return;
+    fields = {};
     worker.terminate();
     running = undefined;
     update(item, { status: "cancelled", stage: "cancelled", current_step: "Cancelled", finished_at: now() });

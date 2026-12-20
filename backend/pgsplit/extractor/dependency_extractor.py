@@ -24,7 +24,11 @@ def _normalize_identifier(value: str) -> str:
 
 def detect_dependencies(statement: str, object_id: str) -> list[str]:
     dependencies: set[str] = set()
-    for match in EXECUTE_ROUTINE_RE.finditer(statement):
+    upper = statement.upper() if statement.isascii() else None
+    if upper is not None and "." not in upper:
+        return []
+    routines = EXECUTE_ROUTINE_RE.finditer(statement) if upper is None or "EXECUTE" in upper else ()
+    for match in routines:
         target = _normalize_identifier(match.group("target"))
         open_index = statement.find("(", match.end("target"))
         signature = _normalize_function_signature(_extract_parenthesized(statement, open_index))
@@ -34,15 +38,22 @@ def detect_dependencies(statement: str, object_id: str) -> list[str]:
             dependencies.add(target)
 
     patterns = (
-        REFERENCES_RE,
-        USING_RE,
-        PARTITION_OF_RE,
-        INHERITS_RE,
-        OWNED_BY_RE,
-        FROM_JOIN_RE,
-        ALTER_TABLE_RE,
+        ("REFERENCES", REFERENCES_RE),
+        ("USING", USING_RE),
+        ("PARTITION", PARTITION_OF_RE),
+        ("INHERITS", INHERITS_RE),
+        ("OWNED", OWNED_BY_RE),
+        ("ALTER", ALTER_TABLE_RE),
     )
-    for pattern in patterns:
+    for keyword, pattern in patterns:
+        if upper is not None and keyword not in upper:
+            continue
+        for match in pattern.finditer(statement):
+            target = _normalize_identifier(match.group("target"))
+            if target != object_id:
+                dependencies.add(target)
+    if upper is None or any(word in upper for word in ("FROM", "JOIN", "UPDATE", "INTO")):
+        pattern = FROM_JOIN_RE
         for match in pattern.finditer(statement):
             target = _normalize_identifier(match.group("target"))
             if target != object_id:

@@ -53,27 +53,30 @@ class SplitFileWriter:
     def __init__(self, config: SplitterConfig, files: dict[str, str] | None = None) -> None:
         self.config = config
         self.files = files
-        self._next_suffix: dict[Path, int] = {}
+        self._next_suffix: dict[Path | str, int] = {}
 
     def write(self, output_root: Path, obj: DumpObject) -> Path:
-        target = self._resolve_target(output_root, obj)
+        relative = self._relative_path(obj)
+        if self.files is not None:
+            index = self._next_suffix.get(relative, 0)
+            name = relative
+            while name in self.files:
+                index += 1
+                name = f"{relative[:-4]}__{index:03d}.sql"
+            self.files[name] = obj.statement.rstrip() + "\n"
+            obj.path = name
+            self._next_suffix[relative] = index
+            return output_root / name
+
+        target = output_root / relative
         # A split only adds files. Resume at the first untried suffix, but
         # reserve each path exclusively in case another name maps to it.
         index = self._next_suffix.get(target, 0)
         created_parent = False
         while True:
             candidate = target if not index else target.with_name(f"{target.stem}__{index:03d}{target.suffix}")
-            if self.files is not None:
-                name = candidate.relative_to(output_root).as_posix()
-                if name in self.files:
-                    index += 1
-                    continue
-                self.files[name] = obj.statement.rstrip() + "\n"
-                obj.path = name
-                self._next_suffix[target] = index + 1
-                return candidate
             try:
-                handle = candidate.open("x", encoding="utf-8")
+                handle = candidate.open("x", encoding="utf-8", newline="")
             except FileNotFoundError:
                 if created_parent:
                     raise
@@ -90,19 +93,19 @@ class SplitFileWriter:
             obj.path = candidate.relative_to(output_root).as_posix()
             return candidate
 
-    def _resolve_target(self, output_root: Path, obj: DumpObject) -> Path:
+    def _relative_path(self, obj: DumpObject) -> str:
         object_name = _safe_object_name(obj)
 
         if obj.object_type == ObjectType.DATA:
             base_name = _safe_file_stem(obj.object_id.replace("#data", ""))
-            return output_root / self.config.data_dirname / f"{base_name}.copy.sql"
+            return f"{self.config.data_dirname}/{base_name}.copy.sql"
 
         if obj.object_type == ObjectType.SCHEMA:
             schema_name = _safe_name(obj.name)
-            return output_root / self.config.schema_dirname / schema_name / "schema.sql"
+            return f"{self.config.schema_dirname}/{schema_name}/schema.sql"
 
         if obj.object_type in SCHEMA_SCOPED_TYPES and obj.schema:
             schema_name = _safe_name(obj.schema)
-            return output_root / self.config.schema_dirname / schema_name / obj.object_type.value / f"{object_name}.sql"
+            return f"{self.config.schema_dirname}/{schema_name}/{obj.object_type.value}/{object_name}.sql"
 
-        return output_root / self.config.global_dirname / obj.object_type.value / f"{object_name}.sql"
+        return f"{self.config.global_dirname}/{obj.object_type.value}/{object_name}.sql"

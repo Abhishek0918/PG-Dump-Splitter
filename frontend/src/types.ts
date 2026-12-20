@@ -11,6 +11,7 @@ export interface JobResponse {
   started_at?: string | null;
   finished_at?: string | null;
   output_dir?: string | null;
+  archive_pending?: boolean;
   archive_path?: string | null;
   object_count: number;
   warning_count: number;

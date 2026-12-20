@@ -36,6 +36,7 @@ jobs:
           python -m http.server 8174 --bind 127.0.0.1 --directory public &
           trap 'kill $!' EXIT
           node frontend/browser/check.cjs http://127.0.0.1:8174/app/
+          node frontend/browser/large.cjs http://127.0.0.1:8174/app/
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: public/

@@ -154,6 +154,75 @@ export function ErdView({ visualization, filter = "", onSelect, directed = false
     setPage(0);
     setCenter("");
   }, [filter, searchQuery, schemaFilter]);
+  // Keep SVG elements stable while panning or zooming.
+  const layers = useMemo(() => ({
+    edges: visibleRelationships.map((relationship, index) => {
+        const source = layout.positions.get(relationship.source_table);
+        const target = layout.positions.get(relationship.target_table);
+        if (!source || !target) return null;
+        const active = relationship.source_table === selectedTableId || relationship.target_table === selectedTableId;
+        const dim = selectedTableId !== null && !active;
+        const pairs = relationship.source_columns?.length ? relationship.source_columns : [undefined];
+        return pairs.map((column, i) => {
+          const key = relationship.target_columns?.[i];
+          const edge = directed ? connector(target, source, key, column) : connector(source, target, column, key);
+          const label = objects ? relationship.target_table+" → "+relationship.source_table : [relationship.constraint_name, relationship.source_table + "." + (column || "FK") + " → " + relationship.target_table + "." + (key || "PK")].filter(Boolean).join(" · ");
+          return <g key={index+"-"+i} className={dim?"edge-muted":""}>
+            <title>{label}</title>
+            <path d={edge.path} className={`erd-link ${active ? "highlighted" : ""}`}/>
+            <circle className="graph-port" cx={edge.x} cy={edge.y} r="5"/>
+            <circle className="graph-port" cx={edge.end} cy={edge.bottom} r="5"/>
+            {directed && <path className="graph-port" d="M-15,-6 L-3,0 L-15,6Z" transform={`translate(${edge.end},${edge.bottom}) scale(${edge.end > edge.x ? 1 : -1},1)`}/>}
+          </g>;
+        });
+      }),
+    tables: visibleTables.map((table) => {
+        const position = layout.positions.get(table.id);
+        if (!position) return null;
+        const isSelected = selectedTableId === table.id;
+        const isConnected = selectedTableId !== null && connectedTableIds.has(table.id);
+        const isDimmed = selectedTableId !== null && !isSelected && !isConnected;
+        const columns = displayColumns(table, showAllColumns);
+        const remainingCount = (table.columns?.length || 0) - columns.length;
+        return (
+          <g role="button" tabIndex={0} aria-pressed={isSelected} aria-label={"Focus " + table.id}
+            onKeyDown={e=>{if(e.key==="Enter" || e.key===" "){e.preventDefault();setSelectedTableId(isSelected?null:table.id);}}}
+            className={`erd-table-node ${isSelected ? "selected" : ""} ${isConnected ? "connected" : ""} ${isDimmed ? "dimmed" : ""}`} key={table.id} transform={`translate(${position.x}, ${position.y})`} onClick={() => setSelectedTableId((curr) => (curr === table.id ? null : table.id))}>
+            <rect className="erd-table-box" width={position.width} height={position.height} />
+            <rect className="erd-table-head" width={position.width} height={42} />
+            <text x="14" y="19" className="erd-schema-badge">{table.schema || "public"}</text>
+            <text x="14" y="34" className="erd-table-title">{table.label.length > 36 ? table.label.slice(0,35)+"…" : table.label}<title>{table.id}</title></text>
+            {columns.map((column, index) => {
+              const nullable = "nullable" in column ? column.nullable : !("not_null" in column && column.not_null);
+              return (
+                <g key={`${table.id}-${column.name}`} transform={`translate(14, ${62 + index * 26})`}>
+                  {column.primary_key && <text className="erd-badge-pk" x="0" y="0">PK</text>}
+                  {column.foreign_key && !column.primary_key && <text className="erd-badge-fk" x="0" y="0">FK</text>}
+                  <text className="erd-column" x={column.primary_key || column.foreign_key ? 22 : 0} y="0">{column.name.length>18?column.name.slice(0,17)+"…":column.name}<title>{column.name}</title></text>
+                  {!nullable && <text className="erd-column-flag" x={position.width - 135} y="0">NN</text>}
+                  <text className="erd-column-type-svg" x={position.width - 28} y="0" textAnchor="end">{(column.data_type || "").slice(0,15)}<title>{column.data_type}</title></text>
+                </g>
+              );
+            })}
+            {remainingCount > 0 && <text x="14" y={position.height - 12} className="erd-more">+{remainingCount} more columns</text>}
+          </g>
+        );
+      }),
+  }), [layout, visibleRelationships, visibleTables, connectedTableIds, selectedTableId, directed, objects, showAllColumns]);
+
+  // Mount wide graphs in small batches. Keep completed batches mounted on zoom.
+  const [paint, setPaint] = useState({ layout, batch: 1 });
+  const batch = paint.layout === layout ? paint.batch : 1;
+  const drawing = layers.tables.length > batch * 20 || layers.edges.length > batch * 60;
+  useLayoutEffect(() => {
+    if (!drawing) return;
+    const frame = requestAnimationFrame(() => setPaint({ layout, batch: batch + 1 }));
+    return () => cancelAnimationFrame(frame);
+  }, [layout, batch, drawing]);
+  const diagram = useMemo(() => <>
+    <g className="relationship-layer">{layers.edges.slice(0, batch * 60)}</g>
+    <g className="table-layer">{layers.tables.slice(0, batch * 20)}</g>
+  </>, [layers, batch]);
   if (!allTables.length) return <div className="diagram-wrap empty-state">ERD is not ready.</div>;
 
   const hiddenCount = allTables.length - visibleTables.length;
@@ -177,7 +246,7 @@ export function ErdView({ visualization, filter = "", onSelect, directed = false
           <input aria-label={objects?"Find object":"Find table or column"} className="erd-search-input" type="text" placeholder={objects?"Search objects...":"Search table or column..."} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
           {!objects && <button className={`tool-button ${showAllColumns ? "active" : ""}`} onClick={() => setShowAllColumns(!showAllColumns)}>{showAllColumns ? "Compact Columns" : "Show All Columns"}</button>}
           <button className="tool-button" onClick={() => setShowMiniMap((value) => !value)}>{showMiniMap ? "Hide Mini-map" : "Show Mini-map"}</button>
-          <button className="tool-button primary" onClick={() => downloadSvg(svgRef.current, exportName)}>Export SVG</button>
+          <button className="tool-button primary" disabled={drawing} onClick={() => downloadSvg(svgRef.current, exportName)}>{drawing ? "Drawing…" : "Export SVG"}</button>
         </div>
         <div>
           {selectedTableId && <button className="tool-button" onClick={() => setSelectedTableId(null)}>Clear focus</button>}
@@ -213,63 +282,7 @@ export function ErdView({ visualization, filter = "", onSelect, directed = false
         <div className={`svg-canvas ${isPanning ? "is-panning" : ""}`} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onWheel={handleWheel}>
           <svg ref={svgRef} className="erd-svg" data-bounds={`0 0 ${layout.width} ${layout.height}`} role="group" aria-label={directed ? "Dependency hierarchy" : "Entity relationship diagram"}>
             <g data-diagram="" transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
-              <g className="relationship-layer">
-                {visibleRelationships.map((relationship, index) => {
-                  const source = layout.positions.get(relationship.source_table);
-                  const target = layout.positions.get(relationship.target_table);
-                  if (!source || !target) return null;
-                  const active = relationship.source_table === selectedTableId || relationship.target_table === selectedTableId;
-                  const dim = selectedTableId !== null && !active;
-                  const pairs = relationship.source_columns?.length ? relationship.source_columns : [undefined];
-                  return pairs.map((column, i) => {
-                    const key = relationship.target_columns?.[i];
-                    const edge = directed ? connector(target, source, key, column) : connector(source, target, column, key);
-                    const label = objects ? relationship.target_table+" → "+relationship.source_table : [relationship.constraint_name, relationship.source_table + "." + (column || "FK") + " → " + relationship.target_table + "." + (key || "PK")].filter(Boolean).join(" · ");
-                    return <g key={index+"-"+i} className={dim?"edge-muted":""}>
-                      <title>{label}</title>
-                      <path d={edge.path} className={`erd-link ${active ? "highlighted" : ""}`}/>
-                      <circle className="graph-port" cx={edge.x} cy={edge.y} r="5"/>
-                      <circle className="graph-port" cx={edge.end} cy={edge.bottom} r="5"/>
-                      {directed && <path className="graph-port" d="M-15,-6 L-3,0 L-15,6Z" transform={`translate(${edge.end},${edge.bottom}) scale(${edge.end > edge.x ? 1 : -1},1)`}/>}
-                    </g>;
-                  });
-                })}
-              </g>
-
-              <g className="table-layer">
-                {visibleTables.map((table) => {
-                  const position = layout.positions.get(table.id);
-                  if (!position) return null;
-                  const isSelected = selectedTableId === table.id;
-                  const isConnected = selectedTableId !== null && connectedTableIds.has(table.id);
-                  const isDimmed = selectedTableId !== null && !isSelected && !isConnected;
-                  const columns = displayColumns(table, showAllColumns);
-                  const remainingCount = (table.columns?.length || 0) - columns.length;
-                  return (
-                    <g role="button" tabIndex={0} aria-pressed={isSelected} aria-label={"Focus " + table.id}
-                      onKeyDown={e=>{if(e.key==="Enter" || e.key===" "){e.preventDefault();setSelectedTableId(isSelected?null:table.id);}}}
-                      className={`erd-table-node ${isSelected ? "selected" : ""} ${isConnected ? "connected" : ""} ${isDimmed ? "dimmed" : ""}`} key={table.id} transform={`translate(${position.x}, ${position.y})`} onClick={() => setSelectedTableId((curr) => (curr === table.id ? null : table.id))}>
-                      <rect className="erd-table-box" width={position.width} height={position.height} />
-                      <rect className="erd-table-head" width={position.width} height={42} />
-                      <text x="14" y="19" className="erd-schema-badge">{table.schema || "public"}</text>
-                      <text x="14" y="34" className="erd-table-title">{table.label.length > 36 ? table.label.slice(0,35)+"…" : table.label}<title>{table.id}</title></text>
-                      {columns.map((column, index) => {
-                        const nullable = "nullable" in column ? column.nullable : !("not_null" in column && column.not_null);
-                        return (
-                          <g key={`${table.id}-${column.name}`} transform={`translate(14, ${62 + index * 26})`}>
-                            {column.primary_key && <text className="erd-badge-pk" x="0" y="0">PK</text>}
-                            {column.foreign_key && !column.primary_key && <text className="erd-badge-fk" x="0" y="0">FK</text>}
-                            <text className="erd-column" x={column.primary_key || column.foreign_key ? 22 : 0} y="0">{column.name.length>18?column.name.slice(0,17)+"…":column.name}<title>{column.name}</title></text>
-                            {!nullable && <text className="erd-column-flag" x={position.width - 135} y="0">NN</text>}
-                            <text className="erd-column-type-svg" x={position.width - 28} y="0" textAnchor="end">{(column.data_type || "").slice(0,15)}<title>{column.data_type}</title></text>
-                          </g>
-                        );
-                      })}
-                      {remainingCount > 0 && <text x="14" y={position.height - 12} className="erd-more">+{remainingCount} more columns</text>}
-                    </g>
-                  );
-                })}
-              </g>
+              {diagram}
             </g>
           </svg>
         </div>

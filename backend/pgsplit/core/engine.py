@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
+from io import StringIO
 from tempfile import TemporaryFile
 
 from pgsplit.core.catalog import build_catalog_payload
@@ -53,7 +54,8 @@ class DumpSplitterEngine:
         self._emit_progress(progress_callback, 5, "parsing", "Reading dump stream", 0)
 
         def statements():
-            with TemporaryFile(mode="w+", encoding="utf-8", newline="") as payload:
+            stream = StringIO(newline="") if files is not None else TemporaryFile(mode="w+", encoding="utf-8", newline="")
+            with stream as payload:
                 yield from self.parser.parse(dump_path, payload, check)
 
         for index, parsed in enumerate(statements(), start=1):

@@ -57,6 +57,11 @@ def stream_sql_statements(lines: Iterable[str], payload: TextIO | None = None, c
                 copy_mode = False
             continue
 
+        if not (in_single_quote or in_double_quote or dollar_tag or block_comment_depth):
+            if line.startswith("--") or line.isspace():
+                append_text(line, line_number)
+                continue
+
         i = 0
         while i < len(line):
             # Most characters cannot change lexical state. Copy each run
@@ -136,7 +141,7 @@ def stream_sql_statements(lines: Iterable[str], payload: TextIO | None = None, c
             elif char == ";" and not in_single_quote and not in_double_quote and dollar_tag is None and block_comment_depth == 0:
                 append_text(char, line_number)
                 text = "".join(buffer)
-                if COPY_START_RE.match(LINE_COMMENT_ONLY_RE.sub("", text).strip()):
+                if "COPY" in text.upper() and COPY_START_RE.match(LINE_COMMENT_ONLY_RE.sub("", text).strip()):
                     if payload:
                         payload.seek(0)
                         payload.truncate()

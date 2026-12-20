@@ -96,6 +96,8 @@ function summarizeDependencies(dependencies: string[]): string {
 }
 
 export function DependencyView({ visualization, filter, onSelect }: { onSelect:(id:string)=>void; visualization: VisualizationPayload | null; filter: string }) {
+  const [parentLimit, setParentLimit] = useState(12);
+  const [childLimits, setChildLimits] = useState<Record<string, number>>({});
   const [objectMode, setObjectMode] = useState(false);
   const [query, setQuery] = useState("");
   const [objectType, setObjectType] = useState("views");
@@ -159,22 +161,25 @@ export function DependencyView({ visualization, filter, onSelect }: { onSelect:(
           </div>
           {tableTree.parents.length ? (
             <div className="dependency-tree">
-              {tableTree.parents.map((parent) => (
+              {tableTree.parents.slice(0, parentLimit).map((parent) => (
                 <article className="dependency-parent" key={parent.table}>
                   <div className="dependency-parent-head">
                     <button className="object-link" onClick={()=>onSelect(parent.table)}>{parent.table}</button>
                     <span>{formatCount(parent.children.length)} child tables</span>
                   </div>
                   <div className="dependency-children">
-                    {parent.children.map((child, index) => (
+                    {parent.children.slice(0, childLimits[parent.table] ?? 20).map((child, index) => (
                       <div className="dependency-child" key={`${parent.table}-${child.table}-${index}`}>
                         <button className="object-link" onClick={()=>onSelect(child.table)}>{child.table}</button>
                         <small>{child.columns.join(", ") || "FK"} -&gt; {child.targetColumns.join(", ") || "PK"}</small>
                       </div>
                     ))}
+                    {parent.children.length > (childLimits[parent.table] ?? 20) &&
+                      <button className="tool-button" onClick={() => setChildLimits(prev => ({ ...prev, [parent.table]: (prev[parent.table] ?? 20) + 20 }))}>Show more children</button>}
                   </div>
                 </article>
               ))}
+              {tableTree.parents.length > parentLimit && <button className="tool-button" onClick={() => setParentLimit(n => n + 12)}>Show more parents</button>}
             </div>
           ) : (
             <div className="empty-state">No FK parent-child mappings found.</div>

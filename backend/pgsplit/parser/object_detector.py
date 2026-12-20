@@ -192,8 +192,26 @@ def detect_object(statement: str, is_copy_data: bool = False) -> DetectedObject:
             return DetectedObject(ObjectType.DATA, object_schema, table, target_table=f"{object_schema}.{table}")
         return DetectedObject(ObjectType.DATA, "public", "stdin_copy")
 
+    # Each pattern starts with CREATE. Locate candidates once, preserving
+    # pattern priority even for statements containing nested DDL.
+    upper = statement.upper() if statement.isascii() else None
+    starts = []
+    if upper is not None:
+        pos = upper.find("CREATE")
+        while pos >= 0:
+            starts.append(pos)
+            pos = upper.find("CREATE", pos + 6)
     for object_type, pattern in PATTERNS:
-        match = pattern.search(statement)
+        if upper is None:
+            match = pattern.search(statement)
+        else:
+            if not starts:
+                break
+            match = None
+            for start in starts:
+                match = pattern.match(statement, start)
+                if match:
+                    break
         if not match:
             continue
 
@@ -219,19 +237,19 @@ def detect_object(statement: str, is_copy_data: bool = False) -> DetectedObject:
             object_schema = schema or "public"
             return DetectedObject(object_type, object_schema, name)
 
-    alter_match = ALTER_CONSTRAINT_RE.search(statement)
+    alter_match = ALTER_CONSTRAINT_RE.search(statement) if upper is None or "ALTER" in upper else None
     if alter_match:
         schema, table = _split_qualified(alter_match.group("qualified"))
         object_schema = schema or "public"
         constraint = _clean_identifier(alter_match.group("constraint")) or "constraint"
         return DetectedObject(ObjectType.CONSTRAINT, object_schema, constraint, target_table=f"{object_schema}.{table}")
 
-    comment_match = COMMENT_RE.search(statement)
+    comment_match = COMMENT_RE.search(statement) if upper is None or "COMMENT" in upper else None
     if comment_match:
         schema, name = _split_qualified(comment_match.group("qualified"))
         return DetectedObject(ObjectType.COMMENT, schema, name)
 
-    grant_match = GRANT_RE.search(statement)
+    grant_match = GRANT_RE.search(statement) if upper is None or "GRANT" in upper else None
     if grant_match:
         schema, name = _split_qualified(grant_match.group("qualified"))
         return DetectedObject(ObjectType.GRANT, schema, name)

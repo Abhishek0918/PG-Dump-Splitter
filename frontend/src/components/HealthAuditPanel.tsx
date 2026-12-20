@@ -25,6 +25,7 @@ function buildRemediationSql(report: AuditReport): string {
 
 export function HealthAuditPanel({ report, loading, onSelect }: { onSelect: (id:string)=>void; report: AuditReport | null; loading?: boolean }) {
   const [severityFilter, filter] = useState("all");
+  const [limits, setLimits] = useState<Record<string, number>>({});
   const [copyStatus, setCopy] = useState("");
   if (loading) return <section className="health-panel empty-state">Loading schema health checks...</section>;
   if (!report) return <section className="health-panel empty-state">Health report unavailable. Reload the job to retry.</section>;
@@ -54,7 +55,7 @@ export function HealthAuditPanel({ report, loading, onSelect }: { onSelect: (id:
     </div>}
     {summary.total_issues > 0 && grouped.filter(g=>severityFilter==="all" || g.severity===severityFilter).map(({ severity, issues }) => issues.length > 0 && <section className="health-group" key={severity}>
       <h3>{severity} findings <span>{issues.length}</span></h3>
-      <div className="health-issues">{issues.map((issue) => <article className={`health-issue ${issue.severity}`} key={issue.id}>
+      <div className="health-issues">{issues.slice(0, limits[severity] ?? 20).map((issue) => <article className={`health-issue ${issue.severity}`} key={issue.id}>
         <div className="health-issue-heading"><span className={`severity-chip ${issue.severity}`}>{issue.severity}</span><strong>{issue.title}</strong></div>
         <p>{issue.description}</p>
         <div className="health-issue-meta"><span>{issue.schema ? `${issue.schema}.` : ""}{issue.object_name}</span><span>{issue.object_type}</span><span>{issue.category}</span></div>
@@ -64,6 +65,10 @@ export function HealthAuditPanel({ report, loading, onSelect }: { onSelect: (id:
           <button className="tool-button" onClick={async()=>{try {await navigator.clipboard.writeText(issue.remediation);setCopy("Copied recommendation");}catch{setCopy("Select the recommendation to copy it manually.");}}}>Copy recommendation</button>
         </div>
       </article>)}</div>
+      {issues.length > (limits[severity] ?? 20) &&
+        <button className="tool-button" onClick={() => setLimits(prev => ({ ...prev, [severity]: (prev[severity] ?? 20) + 20 }))}>
+          Show more {severity} findings ({issues.length - (limits[severity] ?? 20)} remaining)
+        </button>}
     </section>)}
     {report.passed_rules.length > 0 && <footer className="health-passed">Passed checks: {report.passed_rules.map(labelForRule).join(" · ")}</footer>}
   </section>;

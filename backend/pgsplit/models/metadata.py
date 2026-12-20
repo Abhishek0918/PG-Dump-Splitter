@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -22,10 +22,14 @@ class DumpObject:
     line_end: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["object_type"] = self.object_type.value
-        data.pop("statement", None)
-        return data
+        # Manifest serialization only needs metadata, never a copy of the SQL.
+        return {
+            "object_id": self.object_id, "object_type": self.object_type.value,
+            "schema": self.schema, "name": self.name, "path": self.path,
+            "dependencies": list(self.dependencies), "owner": self.owner,
+            "attributes": dict(self.attributes),
+            "line_start": self.line_start, "line_end": self.line_end,
+        }
 
 
 @dataclass(slots=True)

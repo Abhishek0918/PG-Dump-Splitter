@@ -86,7 +86,12 @@ export default function SplitterPage() {
   const [selectedRestoreSql, setSelectedRestoreSql] = useState("");
   const [restoreMode, setRestoreMode] = useState("full");
   const [restoreSchema, setRestoreSchema] = useState("");
+  const [filterInput, setFilterInput] = useState("");
   const [objectFilter, setObjectFilter] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setObjectFilter(filterInput), 150);
+    return () => window.clearTimeout(timer);
+  }, [filterInput]);
   const [globalSearch, setGlobalSearch] = useState("");
   const [searchResults, setSearchResults] = useState<DumpObject[]>([]);
   const [jobFilter, setJobFilter] = useState("");
@@ -99,6 +104,7 @@ export default function SplitterPage() {
   const [samples, setSamples] = useState<Array<{ time: number; processed: number }>>([]);
 
   const completed = activeJob?.status === "completed";
+  const downloadable = completed && !activeJob?.archive_pending;
   const activeJobId = activeJob?.job_id || "";
   current.current = activeJobId;
   useEffect(() => {
@@ -108,6 +114,7 @@ export default function SplitterPage() {
     setSelectedSql("");
     setSqlSearch("");
     setGlobalSearch("");
+    setFilterInput("");
     setObjectFilter("");
     setSearchResults([]);
     setSamples([]);
@@ -149,7 +156,18 @@ export default function SplitterPage() {
   }, [activeJobId]);
 
   useEffect(() => {
-    if (!activeJobId || !["queued", "running"].includes(String(activeJob?.status))) return;
+    if (!activeJobId) return;
+    if (browserRuntime.submit) {
+      const changed = (event: Event) => {
+        if ((event as CustomEvent).detail === activeJobId) void refreshActiveJob(activeJobId);
+      };
+      window.addEventListener("split-status", changed);
+      const processing = ["queued", "running"].includes(String(activeJob?.status));
+      const timer = processing ? window.setInterval(() => void refreshActiveJob(activeJobId), 350) : undefined;
+      if (processing) void refreshActiveJob(activeJobId);
+      return () => { clearInterval(timer); window.removeEventListener("split-status", changed); };
+    }
+    if (!["queued", "running"].includes(String(activeJob?.status))) return;
     let stopped = false;
     let timer: number;
     const poll = async () => {
@@ -231,8 +249,8 @@ export default function SplitterPage() {
     [navigatorTree, objectFilter]
   );
   const filteredOutputTree = useMemo(
-    () => filterTree(outputTree, objectFilter),
-    [outputTree, objectFilter]
+    () => activeView === "files" ? filterTree(outputTree, objectFilter) : undefined,
+    [activeView, outputTree, objectFilter]
   );
 
   function updateJobWithSamples(job: JobResponse) {
@@ -254,7 +272,7 @@ export default function SplitterPage() {
       void loadEvents(jobId);
       if (job.status === "completed") {
         setBusy(false);
-        await openJob(jobId);
+        if (!browserRuntime.submit || !completed) await openJob(jobId);
         await refreshJobs(false);
       }
       if (job.status === "failed" || job.status === "cancelled") {
@@ -393,7 +411,7 @@ export default function SplitterPage() {
     }
   }, [deleteJob, toast]);
 
-  async function selectObject(objectId?: string) {
+  const selectObject = useCallback(async (objectId?: string) => {
     if (!activeJobId || !objectId) return;
     try {
       const sequence = ++selection.current;
@@ -407,7 +425,7 @@ export default function SplitterPage() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
     }
-  }
+  }, [activeJobId]);
 
   async function previewRestoreScript() {
     if (!activeJobId || !selectedRestoreScript) return;
@@ -483,8 +501,8 @@ export default function SplitterPage() {
               Manifest
             </button>
             <button
-              className={`tool-link primary ${completed ? "" : "disabled"}`}
-              disabled={!completed}
+              className={`tool-link primary ${downloadable ? "" : "disabled"}`}
+              disabled={!downloadable}
               onClick={() =>
                 void downloadAuthorized(
                   `/api/jobs/${activeJobId}/download`,
@@ -492,7 +510,7 @@ export default function SplitterPage() {
                 )
               }
             >
-              Download
+              {activeJob?.archive_pending ? "Preparing ZIP…" : "Download"}
             </button>
           </div>
         </div>
@@ -506,8 +524,8 @@ export default function SplitterPage() {
               <div className="section-line">
                 <h3>Objects</h3>
                 <input
-                  value={objectFilter}
-                  onChange={(event) => setObjectFilter(event.target.value)}
+                  value={filterInput}
+                  onChange={(event) => setFilterInput(event.target.value)}
                   placeholder="Search objects"
                 />
               </div>
@@ -758,7 +776,7 @@ export default function SplitterPage() {
               </details>
               <RestorePlanner
                 plan={restorePlan}
-                jobId={activeJobId}
+                jobId={downloadable ? activeJobId : ""}
                 mode={restoreMode}
                 schema={restoreSchema}
                 selectedScript={selectedRestoreScript}

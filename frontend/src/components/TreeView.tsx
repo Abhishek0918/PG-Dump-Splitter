@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { TreeNode } from "../types";
 import { iconText } from "../utils";
 
-export function TreeView({ node, selectedId, onSelect, empty }: { node?: TreeNode; selectedId?: string; onSelect: (objectId?: string) => void; empty: string }) {
+export const TreeView = memo(function TreeView({ node, selectedId, onSelect, empty }: { node?: TreeNode; selectedId?: string; onSelect: (objectId?: string) => void; empty: string }) {
   if (!node) return <div className="tree-wrap empty-state">{empty}</div>;
   return <div className="tree-wrap"><Branch node={node} root selectedId={selectedId} onSelect={onSelect}/></div>;
-}
+});
 
 type BranchProps = {
   node: TreeNode;
